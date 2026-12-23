@@ -1,6 +1,10 @@
 {
   "branch": "main",
   "files": {
+    "AI_GUIDE.md": {
+      "sha256": "d2fa23ede1441dc145e78b6b5dae98eb42f0b02db8c52bb5bb32e32609f1a4f9",
+      "source": "split/GPU_AI_GUIDE.md"
+    },
     "LICENSE": {
       "sha256": "5b1d3d911103cb0f41641ec0964c5ac1f7e229f57aa072b6ac38bae913a1307b",
       "source": "NativeMetal@613e34c8ad63e5735a767e51fcd8d2e9529e0f8f/LICENSE",
@@ -9,7 +13,7 @@
       ]
     },
     "README.md": {
-      "sha256": "2b21604cf4c3f267502099dea6380209397ef0de44cfb1c8160482ebfffda32a",
+      "sha256": "ad3e6b75f6c1cd415108c11a2322fb3ed966e2b1c2d4f9aeccfc8d87be895eee",
       "source": "split/GPU.md"
     },
     "Sources/cpp/air-to-nir/include/air_to_nir/air_cache_cabi.h": {

@@ -1,17 +1,17 @@
 # NativeMetal · Adreno 830
 
-本地源码审查候选，面向 SM8750。再分发许可仍在核对。这里保留 [NativeMetal 许可](LICENSE)、[Mesa 许可说明](patches/Mesa-license.rst) 和[逐文件来源](SOURCES.json)。
+[AI 协作指南](AI_GUIDE.md) · [源码目录](Sources/) · [改动记录](patches/README.md) · [来源清单](SOURCES.json)
 
-- [Sources](Sources/) 按上游目录组织改动的实现、头文件、工具和测试，方便直接审阅。基线未变的文件需从上游取得。
-- [patches](patches/README.md) 包含 NativeMetal、Mesa 的完整审查差异、着色器 IR 和头文件生成器。补丁还原 46 和 22 份文件，另有两份着色器头文件从源码构建。基线和目标 SHA-256 见[清单](patches/inventory.json)。
-- [离线测试](tests/check_gpu.py) 仅读取两个仓库的 Git 对象，在空临时目录重放，验证源码及着色器，编译运行批处理调度策略测试。
+红魔 10 Pro 上的 iOS 应用通过 Metal 绘图。这份源码记录了让 Adreno 830 处理这些绘图任务所做的改动。
 
-在 Linux 上准备 Python 3.11、Git、llvm-as 17.0.6、Clang++ 和 ASan、UBSan。将 NM 和 MESA 指向含有清单所列基线提交的本地 Git 仓库。无需切换分支。
+如果你想了解横屏时画面怎样旋转、视频颜色怎样转换，先看[画面处理](Sources/objc/NativeAdrenoMetalV2/)。想了解多个绘图任务怎样安排执行，可以从[任务调度](Sources/rust/metal-plan/src/)开始。
 
-```sh
-python3 -B tests/check_gpu.py "$NM" "$MESA"
-```
+**这里能下载驱动吗？** 当前提供改动源码、补丁和离线测试。完整构建需要另备上游源码与工具链，仓库没有可直接安装的驱动。离线测试也无法判断游戏是否流畅、画面是否正确。
 
-完整驱动需要配套的 Mesa 静态库、Rust nightly、自定义目标、SDK 与链接工具。没有包含系统组件、预编译着色器样本或可部署驱动。宿主测试未验证真机图形渲染。
+## 想验证这些改动？
 
-This local source candidate contains selected Adreno 830 changes and their pinned replay inputs. Redistribution review is pending. Run the command above with local NativeMetal and Mesa repositories to verify the overlay and test the asynchronous batch policy. Full driver builds and on-device rendering remain unverified.
+请让 AI 助手先读 [AI_GUIDE.md](AI_GUIDE.md)，再用你本地的 NativeMetal 和 Mesa 源码验证补丁。整个检查无需连接手机，也无需切换原仓库的分支。
+
+反馈画面问题时，请附应用版本、屏幕方向、出现问题的操作和脱敏截图。再分发许可仍在核对，参见 [NativeMetal 许可](LICENSE) 和 [Mesa 许可说明](patches/Mesa-license.rst)。
+
+**English** · This repository contains selected Adreno 830 graphics changes for the RedMagic 10 Pro. See the [AI guide](AI_GUIDE.md) for offline checks with local NativeMetal and Mesa sources. No installable driver is included. Redistribution review is pending.
