@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Env-parameterized arm64e-apple-ios26.0 clang wrapper for Linux cross-compilation.
+set -euo pipefail
+
+LLVM_BIN="${NX789J_LLVM_BIN:-/opt/unixnu-linux/llvm/bin}"
+CLT_BIN="${NX789J_CLT_BIN:-/opt/unixnu-linux/CommandLineTools/usr/bin}"
+SDK="${NX789J_SDK:?Set NX789J_SDK to your Apple iPhoneOS SDK path}"
+SYSROOT="${NX789J_SYSROOT:?Set NX789J_SYSROOT to your generated syslibroot path}"
+
+compile_only=0
+for arg in "$@"; do
+    case "$arg" in
+        -c|-S|-E|-M|-MM|-MD|-MMD|-fsyntax-only)
+            compile_only=1
+            break
+            ;;
+    esac
+done
+
+if [ "$compile_only" -eq 1 ]; then
+    exec "$LLVM_BIN/clang" -target arm64e-apple-ios26.0 -isysroot "$SDK" "$@"
+else
+    exec "$LLVM_BIN/clang" -target arm64e-apple-ios26.0 -isysroot "$SYSROOT" --ld-path="$CLT_BIN/ld" "$@"
+fi

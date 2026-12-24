@@ -369,6 +369,54 @@
     "tests/check_gpu.py": {
       "sha256": "c7877cc105147c8e030c4adfcc1b746c9cd45e45cf56e77826e3a1d065f8c4b2",
       "source": "split/check_gpu.py"
+    },
+    "tools/arm64e-apple-ios-pauth.json": {
+      "license_review": "self-developed / pending-spdx",
+      "sha256": "208b92ffb54d93c20e6157996f052bef8d7f3dc56623d39ff7d276e220e16f39",
+      "source": "local GPU cross-toolchain: arm64e-apple-ios-pauth.json",
+      "supplement_manifest_sha256": "712497fc8667863a0fc5a38bf58ad274ea1c5c7564f0486669331f7999d35a51"
+    },
+    "tools/build_a830_ios_bundle.sh": {
+      "license_review": "pending-spdx-and-license-alignment",
+      "sha256": "b7a3019f5961a255479ecbf05140332eda582b078213ea521fbf4fc75357664b",
+      "source": "oss-publish/NativeMetal@2d0f4f02849ed5cdc61edf51b48ada19d9078e2b:tools/build_a830_ios_bundle.sh",
+      "supplement_manifest_sha256": "712497fc8667863a0fc5a38bf58ad274ea1c5c7564f0486669331f7999d35a51"
+    },
+    "tools/build_gpu_clean.sh": {
+      "license_review": "self-developed / pending-spdx",
+      "sha256": "b32c7b1414eb2b42c233c497833d71273df3d0d4e66937fe385de4fa6827d3e6",
+      "source": "deterministic PYTHONHASHSEED=0 builder (fixed headers dir pre-creation)",
+      "supplement_manifest_sha256": "712497fc8667863a0fc5a38bf58ad274ea1c5c7564f0486669331f7999d35a51"
+    },
+    "tools/gen_syslibroot_stubs.py": {
+      "license_review": "self-developed / pending-spdx",
+      "sha256": "7c9b3fed20a7ccd18a2a8382c11d2f158199283fa8e690734ad83d0c06163164",
+      "source": "CLI/env-parameterized stub generator (lazy PyYAML import)",
+      "supplement_manifest_sha256": "712497fc8667863a0fc5a38bf58ad274ea1c5c7564f0486669331f7999d35a51"
+    },
+    "tools/ios-clang": {
+      "license_review": "self-developed / pending-spdx",
+      "sha256": "af946923db594befb37159393da78e3a2b457854d3dc715beed58287c418fce0",
+      "source": "env-parameterized wrapper from local GPU cross-toolchain ios-clang",
+      "supplement_manifest_sha256": "712497fc8667863a0fc5a38bf58ad274ea1c5c7564f0486669331f7999d35a51"
+    },
+    "tools/ios-clang++": {
+      "license_review": "self-developed / pending-spdx",
+      "sha256": "66e48a339fc822213578b349fdd4a9332e248f9b45487a1314f56fea61345fac",
+      "source": "env-parameterized wrapper from local GPU cross-toolchain ios-clang++",
+      "supplement_manifest_sha256": "712497fc8667863a0fc5a38bf58ad274ea1c5c7564f0486669331f7999d35a51"
+    },
+    "tools/ios-mesa.cross.in": {
+      "license_review": "self-developed / pending-spdx",
+      "sha256": "a7ef0254308dc480ee6a639135dffb21288e4cc42f16a57c0218f3d84f49227c",
+      "source": "env-parameterized template from local GPU cross-toolchain ios-mesa.cross",
+      "supplement_manifest_sha256": "712497fc8667863a0fc5a38bf58ad274ea1c5c7564f0486669331f7999d35a51"
+    },
+    "tools/render_mesa_cross.sh": {
+      "license_review": "self-developed / pending-spdx",
+      "sha256": "b86c59b545ef40e75a61b6a2130997198b658797742cf0cd74fc1565e3f09407",
+      "source": "new clean template renderer",
+      "supplement_manifest_sha256": "712497fc8667863a0fc5a38bf58ad274ea1c5c7564f0486669331f7999d35a51"
     }
   },
   "redistribution_review": "pending"

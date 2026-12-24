@@ -1,0 +1,24 @@
+[binaries]
+c = '@IOS_CLANG@'
+cpp = '@IOS_CLANGXX@'
+objc = '@IOS_CLANG@'
+ar = '@AR@'
+strip = '@STRIP@'
+pkg-config = '/usr/bin/false'
+
+[host_machine]
+system = 'darwin'
+cpu_family = 'aarch64'
+cpu = 'arm64e'
+endian = 'little'
+
+[properties]
+needs_exe_wrapper = true
+
+[built-in options]
+c_args = ['-D_DARWIN_C_SOURCE', '-fstack-protector-strong']
+cpp_args = ['-D_DARWIN_C_SOURCE', '-fstack-protector-strong']
+objc_args = ['-D_DARWIN_C_SOURCE', '-fstack-protector-strong']
+c_link_args = ['-fstack-protector-strong']
+cpp_link_args = ['-fstack-protector-strong']
+objc_link_args = ['-fstack-protector-strong']
