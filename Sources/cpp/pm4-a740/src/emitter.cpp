@@ -297,6 +297,17 @@ bool fb_adapt_has_sig(const uint64_t *arr, uint32_t count, uint64_t sig) {
     return false;
 }
 
+// Which colour attachments a render pass binds: bit i set when colors[i] has a pixel format (Metal allows a nil texture at
+// an index a pipeline still writes; Apple GPUs drop those writes, and the RB here would write through a zero MRT base).
+template <class RenderPass>
+static uint8_t pass_color_mask(const RenderPass &rp) {
+    uint8_t mask = 0u;
+    for (uint32_t i = 0u; i < rp.color_count && i < 8u; ++i) {
+        if (rp.colors[i].pixel_format != NM_FMT_NONE) mask |= static_cast<uint8_t>(1u << i);
+    }
+    return mask;
+}
+
 NmEmitStatus emit_fb_probe_ts(IbWriter &writer, uint32_t &slot_out) {
     slot_out = UINT32_MAX;
     if (prof_is_armed() ||
@@ -1478,6 +1489,8 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
         bool has_stencil_plane = false;
         bool ds_is_s8_only = false;
         uint32_t color_count = 0u;
+        // Colour attachments the pass actually binds (bit i = colors[i] has a texture); 0xFF = not known, mask nothing.
+        uint8_t color_mask = 0xFFu;
         uint32_t draw_idx = 0u;
         // Phase A intra-pass redundant state skip cache (zero heap allocations).
         bool last_pipe_valid = false;
@@ -1562,6 +1575,7 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
             uint32_t sds_emitted = 0u;
             uint32_t bin_vs_avail = 0u;
             uint32_t fs_disable_binds = 0u;
+            uint32_t unbound_mrt_binds = 0u;
             uint32_t vi_full = 0u;
             uint32_t vi_bufs = 0u;
             uint32_t vi_skipped = 0u;
@@ -2372,11 +2386,29 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                     std::memcpy(&ext2, cur_pipe_ptr + off_ext2, sizeof(ext2));
                     ext2_ptr = &ext2;
                 }
+                // A pipeline colour output whose attachment the pass leaves nil: drop its writes (format NONE turns the
+                // MRT's output mask, component enable and SP output register off), and emit the pipeline inline instead of
+                // through its pre-baked SDS, which has the writes on. Binning runs no fragment shader.
+                bool mask_unbound = false;
+                if (!pstate.binning_only) {
+                    if (mrt_ext_ptr != nullptr) {
+                        for (uint32_t i = 0u; i < mrt_ext.mrt_count && i < 8u; ++i) {
+                            if (mrt_ext.mrts[i].pixel_format != NM_FMT_NONE && (pstate.color_mask & (1u << i)) == 0u) {
+                                mrt_ext.mrts[i].pixel_format = NM_FMT_NONE;
+                                mask_unbound = true;
+                            }
+                        }
+                    } else if (rp_pl.mrt0_format != NM_FMT_NONE && (pstate.color_mask & 1u) == 0u) {
+                        rp_pl.mrt0_format = NM_FMT_NONE;
+                        mask_unbound = true;
+                    }
+                    if (mask_unbound && prof_is_armed()) pstate.dstat.unbound_mrt_binds++;
+                }
                 const bool reads_fb = ((rp_pl.fs_flags >> 8u) & 0xFFu) != 0u;
                 if (!record_only) {
                     const uint32_t fb_load_budget = (reads_fb && pstate.fb_tex_count > 0u) ? 12u : 0u;
                     const uint32_t oq_z_budget = (pstate.oq_slot_idx >= 0) ? 4u : 0u;
-                    const uint32_t pipe_budget = ((eff_sds_va != 0ULL) ? 96u : 418u) + fb_load_budget + oq_z_budget;
+                    const uint32_t pipe_budget = ((eff_sds_va != 0ULL && !mask_unbound) ? 96u : 418u) + fb_load_budget + oq_z_budget;
                     rs = dst_writer.ensure_budget(pipe_budget, n_new_bo, n_rel, NM_IB_SEG_CONTAINS_RENDER_PASS);
                     if (rs != NM_EMIT_OK) return rs;
                     rs = attach_refs_for(idx);
@@ -2423,7 +2455,7 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                             dst_writer, rp_pl, mrt_ext_ptr, link_ext_ptr, ext2_ptr);
                         if (rs != NM_EMIT_OK) return rs;
                     }
-                } else if (eff_sds_va != 0ULL) {
+                } else if (eff_sds_va != 0ULL && !mask_unbound) {
                     if (pstate.last_sds_va != eff_sds_va || pstate.last_sds_dwords != eff_sds_dwords) {
                         rs = dst_writer.emit_draw_state_group(0u, eff_sds_va, eff_sds_dwords);
                         if (rs != NM_EMIT_OK) return rs;
@@ -5060,6 +5092,7 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                                  rp.depth_stencil.pixel_format == NM_FMT_DEPTH32_FLOAT_STENCIL8 ||
                                  has_sep_stencil);
                             gmem_pstate.color_count = rp.color_count;
+                            gmem_pstate.color_mask = pass_color_mask(rp);
                             if (use_sds) {
                                 gmem_pstate.per_draw_sds = &body_sds_ctx;
                             }
@@ -5821,6 +5854,7 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                                         (cand_rp.depth_stencil.pixel_format == NM_FMT_STENCIL8 ||
                                          cand_rp.depth_stencil.pixel_format == NM_FMT_DEPTH32_FLOAT_STENCIL8);
                                     p2_pstate.color_count = cand_rp.color_count;
+                                    p2_pstate.color_mask = pass_color_mask(cand_rp);
                                     p2_pstate.fb_load_offsets = &cand_p2_fb_load_offsets;
                                     for (uint32_t j = next_ci + 1u; s_st == NM_EMIT_OK && j < end2; ++j) {
                                         s_st = emit_render_pass_inner_cmd(cand_seam_p2_w, j, true, p2_pstate);
@@ -6619,6 +6653,7 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                                 bin_pstate.has_depth_plane = gmem_pstate.has_depth_plane;
                                 bin_pstate.has_stencil_plane = gmem_pstate.has_stencil_plane;
                                 bin_pstate.color_count = rp.color_count;
+                                bin_pstate.color_mask = pass_color_mask(rp);
                                 bin_pstate.binning_only = true;
                                 if (gmem_lrz_eligible && si == 0u) {
                                     bin_pstate.lrz.active = true;
@@ -6787,6 +6822,7 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                                 sds_pstate.has_depth_plane = gmem_pstate.has_depth_plane;
                                 sds_pstate.has_stencil_plane = gmem_pstate.has_stencil_plane;
                                 sds_pstate.color_count = rp.color_count;
+                                sds_pstate.color_mask = pass_color_mask(rp);
                                 sds_pstate.fb_load_offsets = &sds_fb_load_offsets;
                                 sds_pstate.per_draw_sds = &body_sds_ctx;
                                 if (gmem_lrz_eligible && si == 0u) {
@@ -7897,11 +7933,15 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                     // depth, or stencil attachment, emit an empty-body GMEM Clear+Store pre-pass
                     // (using hardware BLIT_EVENT_CLEAR + BLIT_EVENT_STORE to DDR) and switch the
                     // cleared attachments to LOAD for the Sysmem pass.
-                    NmMsaaSysmemClearPrepassPlan pre_plan{};
-                    g_pm4_last_tag = "clear_prepass_plan";
-                    st = plan_msaa_sysmem_clear_prepass(rp, &pre_plan);
-                    if (st != NM_EMIT_OK) {
-                        return st;
+                    NmMsaaSysmemClearPrepassPlan pre_plan;
+                    pre_plan.needed = false;
+                    pre_plan.est_dwords = 0u;
+                    if ((rp.sample_count ? rp.sample_count : 1u) > 1u) {
+                        g_pm4_last_tag = "clear_prepass_plan";
+                        st = plan_msaa_sysmem_clear_prepass(rp, &pre_plan);
+                        if (st != NM_EMIT_OK) {
+                            return st;
+                        }
                     }
                     const bool need_msaa_gmem_clear_prepass = pre_plan.needed;
                     const NmRenderPassBeginPayload &clear_prepass_rp = pre_plan.rp;
@@ -8317,6 +8357,7 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                          rp.depth_stencil.pixel_format == NM_FMT_DEPTH32_FLOAT_STENCIL8 ||
                          has_sep_stencil);
                     cur_pass_state.color_count = rp.color_count;
+                    cur_pass_state.color_mask = pass_color_mask(rp);
                     bool pass_has_ubwc_color = false;
                     for (uint32_t i = 0u; i < rp.color_count; ++i) {
                         if (rp.colors[i].pixel_format != NM_FMT_NONE &&

@@ -93,6 +93,7 @@ enum NmAirReflectionFlags {
     NM_AIR_REFL_CS_WRITES_3D_IMAGE = 1u << 25, /* CS writes 3D/array image (Mesa 38c71656 Z-first opt) */
     NM_AIR_REFL_CS_WG_MAX_512      = 1u << 26, /* compiled for workgroups of at most 512 threads (it spilled at 1024) */
     NM_AIR_REFL_CS_WG_MAX_256      = 1u << 27, /* compiled for workgroups of at most 256 threads */
+    NM_AIR_REFL_CS_SIMD32          = 1u << 28, /* Compute kernel sees virtual 32-lane simdgroups (any subgroup op) */
 };
 
 typedef enum NmAirBindingKind {
@@ -601,6 +602,10 @@ NmAirStatus nm_air_metallib_inspect_argument_buffer(const uint8_t *metallib_byte
                                                     NmAirInspectedArgBuf *out_argbuf);
 void        nm_air_free_inspected_argument_buffer(NmAirInspectedArgBuf *argbuf);
 
+/* Thread-safe for concurrent calls sharing a single live NmAirCompiler* (matching Mesa Turnip's
+ * immutable ir3_compiler contract: each compile owns independent bitcode/NIR/IR3 state while
+ * ir3_compiler->shader_count is atomic and glsl_type singleton tables are mutex-guarded).
+ * Callers must keep `compiler` alive until all in-flight nm_air_compile() calls have returned. */
 NmAirStatus nm_air_compile(NmAirCompiler *compiler,
                            const NmAirCompileRequest *req,
                            NmAirCompiledShader *out_shader);
@@ -613,6 +618,11 @@ NmAirStatus nm_air_analyze_control_bytes(NmAirCompiler *compiler,
                                          uint32_t buffer_metal_index,
                                          uint32_t buffer_length,
                                          uint8_t *out_mask);
+
+/* Deep-copy an NmAirCompiledShader (IR3 binary, optional debug/error text, and reflection tables)
+ * so coalesced concurrent callers own independent buffers freed via nm_air_shader_free(). */
+NmAirStatus nm_air_shader_clone(const NmAirCompiledShader *src,
+                                NmAirCompiledShader *dst);
 
 void        nm_air_shader_free(NmAirCompiledShader *shader);
 

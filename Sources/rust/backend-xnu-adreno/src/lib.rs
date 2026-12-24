@@ -472,6 +472,13 @@ fn arm64_release_store_barrier() {
     }
 }
 
+#[inline]
+pub fn clean_dcache_range_unlocked(ptr: usize, len: usize) {
+    if ptr != 0 && len > 0 {
+        arm64_clean_dcache_range(ptr as *const u8, len);
+    }
+}
+
 pub struct XnuAdrenoBackend<T: XnuAdrenoTransport> {
     transport: T,
     params: NativeAdrenoAbiParams,
@@ -711,12 +718,12 @@ impl<T: XnuAdrenoTransport> XnuAdrenoBackend<T> {
     /// R16-1: Clean only the cache lines covering `[byte_offset, byte_offset + byte_len)`
     /// (clamped to `[0, bo.size_bytes]`) for a CPU-modified BO (e.g., `didModifyRange:` on a
     /// 16 MiB Sodium Managed NoCopy VBO modifying 4 KiB -> 64 `dc cvac` instead of 262,144!).
-    pub fn make_gpu_visible_range(
-        &mut self,
+    pub fn prepare_gpu_visible_range(
+        &self,
         token: NmResourceToken,
         byte_offset: u64,
         byte_len: u64,
-    ) -> Result<(), XnuAdrenoError> {
+    ) -> Result<Option<(usize, usize)>, XnuAdrenoError> {
         let bo = self
             .bos
             .get(&token.id)
@@ -734,13 +741,32 @@ impl<T: XnuAdrenoTransport> XnuAdrenoBackend<T> {
             if let Some(ptr) = bo.cpu_ptr {
                 if byte_offset < bo.size_bytes && byte_len > 0 {
                     let avail = bo.size_bytes - byte_offset;
-                    let clean_len = byte_len.min(avail);
-                    let clean_ptr = unsafe { ptr.add(byte_offset as usize) };
-                    arm64_clean_dcache_range(clean_ptr, clean_len as usize);
-                    self.cpu_clean_count += 1;
-                    self.cpu_clean_bytes = self.cpu_clean_bytes.saturating_add(clean_len);
+                    let clean_len = byte_len.min(avail) as usize;
+                    let clean_ptr = unsafe { ptr.add(byte_offset as usize) } as usize;
+                    return Ok(Some((clean_ptr, clean_len)));
                 }
             }
+        }
+        Ok(None)
+    }
+
+    #[inline]
+    pub fn record_cpu_clean(&mut self, len: usize) {
+        if len > 0 {
+            self.cpu_clean_count += 1;
+            self.cpu_clean_bytes = self.cpu_clean_bytes.saturating_add(len as u64);
+        }
+    }
+
+    pub fn make_gpu_visible_range(
+        &mut self,
+        token: NmResourceToken,
+        byte_offset: u64,
+        byte_len: u64,
+    ) -> Result<(), XnuAdrenoError> {
+        if let Some((ptr, len)) = self.prepare_gpu_visible_range(token, byte_offset, byte_len)? {
+            clean_dcache_range_unlocked(ptr, len);
+            self.record_cpu_clean(len);
         }
         Ok(())
     }
@@ -4937,14 +4963,13 @@ impl<T: XnuAdrenoTransport> XnuAdrenoBackend<T> {
         // `IMPORT_RW_COHERENT` (eliminating per-frame 6-20 MiB kernel `dc civac` on client
         // drawables while keeping WindowServer / DPU scanout and WC surfaces non-coherent
         // with automatic `K_IORETURN_BAD_ARGUMENT` fallback to `writeback=0, shareability=2`).
-        let allow_coherent_iosurface = req.kind
-            == native_metal_schema::ResourceKind::ExternalIoSurface as u16
-            && self.import_rw_coherent_supported();
+        let is_iosurface_import =
+            req.kind == native_metal_schema::ResourceKind::ExternalIoSurface as u16;
         let want_rw_coherent_import = is_imported
             && !want_gpu_ro
             && self.owned_is_coherent()
             && (req.kind == native_metal_schema::ResourceKind::Buffer as u16
-                || allow_coherent_iosurface);
+                || (is_iosurface_import && self.import_rw_coherent_supported()));
         let owned_coherent_req = !is_imported && coherency == CoherencyMode::OwnedCoherent;
         let writeback = u32::from(owned_coherent_req || want_rw_coherent_import);
         let shareability = if writeback != 0 {
@@ -4957,8 +4982,10 @@ impl<T: XnuAdrenoTransport> XnuAdrenoBackend<T> {
         } else {
             map_perm::READ | map_perm::WRITE
         };
-        let probe_uncached_first =
-            is_imported && !want_gpu_ro && !want_rw_coherent_import && self.import_uncached_probe_supported();
+        let probe_uncached_first = is_iosurface_import
+            && !want_gpu_ro
+            && !want_rw_coherent_import
+            && self.import_uncached_probe_supported();
         let mut map_req = NativeAdrenoAbiBoMap {
             handle,
             iova,
@@ -5007,7 +5034,7 @@ impl<T: XnuAdrenoTransport> XnuAdrenoBackend<T> {
             effective_rw_coherent_import = false;
             map_req.writeback = 0;
             map_req.shareability = map_perm::SHARE_OUTER;
-            if self.import_uncached_probe_supported() {
+            if is_iosurface_import && self.import_uncached_probe_supported() {
                 map_req.reserved = map_flag::REQUIRE_UNCACHED;
                 map_res = self
                     .transport
@@ -5049,7 +5076,7 @@ impl<T: XnuAdrenoTransport> XnuAdrenoBackend<T> {
             map_req.permissions = mapped_permissions;
             map_req.writeback = 0;
             map_req.shareability = map_perm::SHARE_OUTER;
-            if self.import_uncached_probe_supported() {
+            if is_iosurface_import && self.import_uncached_probe_supported() {
                 map_req.reserved = map_flag::REQUIRE_UNCACHED;
                 map_res = self
                     .transport

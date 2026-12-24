@@ -78,13 +78,13 @@ constexpr const char *kRevisionV34NoAliasRtNoPre =
     "air-to-nir-v34-a750r3-up67-noaliasrt-nopreimm+mesa-85fda3b36405bcaea8bffc64aa4f2651dc90770d";
 
 constexpr const char *kRevisionAliasRtPre =
-    "air-to-nir-v38-a750r3-up67-aliasrt-preimm-ldga-ldgk-ubo19-earlypre+mesa-85fda3b36405bcaea8bffc64aa4f2651dc90770d";
+    "air-to-nir-v39-a750r3-up67-aliasrt-preimm-ldga-ldgk-ubo19-earlypre+mesa-85fda3b36405bcaea8bffc64aa4f2651dc90770d";
 constexpr const char *kRevisionNoAliasRtPre =
-    "air-to-nir-v38-a750r3-up67-noaliasrt-preimm-ldga-ldgk-ubo19-earlypre+mesa-85fda3b36405bcaea8bffc64aa4f2651dc90770d";
+    "air-to-nir-v39-a750r3-up67-noaliasrt-preimm-ldga-ldgk-ubo19-earlypre+mesa-85fda3b36405bcaea8bffc64aa4f2651dc90770d";
 constexpr const char *kRevisionAliasRtNoPre =
-    "air-to-nir-v38-a750r3-up67-aliasrt-nopreimm-ldga-ldgk-ubo19-earlypre+mesa-85fda3b36405bcaea8bffc64aa4f2651dc90770d";
+    "air-to-nir-v39-a750r3-up67-aliasrt-nopreimm-ldga-ldgk-ubo19-earlypre+mesa-85fda3b36405bcaea8bffc64aa4f2651dc90770d";
 constexpr const char *kRevisionNoAliasRtNoPre =
-    "air-to-nir-v38-a750r3-up67-noaliasrt-nopreimm-ldga-ldgk-ubo19-earlypre+mesa-85fda3b36405bcaea8bffc64aa4f2651dc90770d";
+    "air-to-nir-v39-a750r3-up67-noaliasrt-nopreimm-ldga-ldgk-ubo19-earlypre+mesa-85fda3b36405bcaea8bffc64aa4f2651dc90770d";
 
 char *dup_string(const std::string &s, size_t *out_len = nullptr) {
     if (s.empty()) {
@@ -599,12 +599,28 @@ const char *nm_air_compiler_revision(void) {
         const bool no_w8occ = (no_w8occ_env && no_w8occ_env[0] != '\0' && no_w8occ_env[0] != '0');
         const char *no_txfinc_env = std::getenv("NM_AIR_NO_TXF_FLOOR_INC_OPT");
         const bool no_txfinc = (no_txfinc_env && no_txfinc_env[0] != '\0' && no_txfinc_env[0] != '0');
+        auto env_off = [](const char *name) -> bool {
+            const char *e = std::getenv(name);
+            return e && e[0] == '0' && e[1] == '\0';
+        };
+        auto env_on = [](const char *name) -> bool {
+            const char *e = std::getenv(name);
+            return e && e[0] != '\0' && e[0] != '0';
+        };
         // Keep default revision tag compact (< 180 bytes) so air_cache files stay well under limits.
-        std::string tag = "air-to-nir-v115-tpcap" + std::to_string(fstpcap) +
+        std::string tag = "air-to-nir-v116-tpcap" + std::to_string(fstpcap) +
                           "-w128r" + std::to_string(w128_cap) + "mw" + std::to_string(w128_minw) +
                           "w4i" + std::to_string(w128_w4i);
         if (no_w8occ) tag += "-now8occ";
         if (no_txfinc) tag += "-notxfinc";
+        if (env_off("NM_AIR_CS_SIMD32")) tag += "-nosimd32";
+        if (env_off("NM_AIR_OPT_LSR")) tag += "-nolsr";
+        if (env_on("NM_AIR_OPT_UNROLL4")) tag += "-unroll4";
+        if (env_off("NM_AIR_ADDR_IMUL24")) tag += "-noimul24";
+        if (env_off("NM_AIR_SINK_LOOP_SFU")) tag += "-nosinksfu";
+        if (env_off("NM_AIR_IOR_TO_IADD")) tag += "-noiortoadd";
+        if (env_on("NM_AIR_NO_SHFL_DERIV")) tag += "-noshflderiv";
+        if (env_off("NM_AIR_PEEPHOLE_EXPENSIVE_ALU")) tag += "-nopexp";
         if (icache_unroll_cap != 0) tag += "-iuc" + std::to_string(icache_unroll_cap);
         if (icache_min_total != 900) tag += "-ium" + std::to_string(icache_min_total);
         if (no_iorubo) tag += "-noiorubo";
@@ -2652,6 +2668,83 @@ NmAirStatus nm_air_compile(NmAirCompiler *compiler,
         return NM_AIR_ERR_OUT_OF_MEMORY;
     }
 
+    return NM_AIR_OK;
+}
+
+NmAirStatus nm_air_shader_clone(const NmAirCompiledShader *src,
+                                NmAirCompiledShader *dst) {
+    if (!src || !dst) return NM_AIR_ERR_INVALID_ARGUMENT;
+    if (src == dst) return NM_AIR_OK;
+    std::memset(dst, 0, sizeof(*dst));
+
+    auto dup_raw_array = [](const void *ptr, size_t elem_size, size_t count, bool &oom) -> void * {
+        if (!ptr || count == 0) return nullptr;
+        void *p = std::malloc(elem_size * count);
+        if (!p) {
+            oom = true;
+            return nullptr;
+        }
+        std::memcpy(p, ptr, elem_size * count);
+        return p;
+    };
+    auto dup_cstr = [](const char *s, size_t len, bool &oom) -> char * {
+        if (!s) return nullptr;
+        const size_t n = (len > 0) ? len : std::strlen(s);
+        char *p = static_cast<char *>(std::malloc(n + 1));
+        if (!p) {
+            oom = true;
+            return nullptr;
+        }
+        if (n > 0) std::memcpy(p, s, n);
+        p[n] = '\0';
+        return p;
+    };
+
+    bool oom = false;
+    if (src->ir3_bytes && src->ir3_byte_count > 0) {
+        dst->ir3_bytes = static_cast<uint8_t *>(dup_raw_array(src->ir3_bytes, 1, src->ir3_byte_count, oom));
+        dst->ir3_byte_count = dst->ir3_bytes ? src->ir3_byte_count : 0;
+    }
+    if (src->disasm_utf8) {
+        dst->disasm_utf8 = dup_cstr(src->disasm_utf8, src->disasm_bytes, oom);
+        dst->disasm_bytes = dst->disasm_utf8 ? src->disasm_bytes : 0;
+    }
+    if (src->nir_utf8) {
+        dst->nir_utf8 = dup_cstr(src->nir_utf8, src->nir_bytes, oom);
+        dst->nir_bytes = dst->nir_utf8 ? src->nir_bytes : 0;
+    }
+    if (src->error_detail_utf8) {
+        dst->error_detail_utf8 = dup_cstr(src->error_detail_utf8, 0, oom);
+    }
+
+    dst->reflection = src->reflection;
+    dst->reflection.bindings = nullptr;
+    dst->reflection.inputs = nullptr;
+    dst->reflection.outputs = nullptr;
+    dst->reflection.func_constants = nullptr;
+    dst->reflection.ubo_ranges = nullptr;
+    dst->reflection.inline_samplers = nullptr;
+    dst->reflection.imm_words = nullptr;
+
+    dst->reflection.bindings = static_cast<NmAirBinding *>(
+        dup_raw_array(src->reflection.bindings, sizeof(NmAirBinding), src->reflection.binding_count, oom));
+    dst->reflection.inputs = static_cast<NmAirIoSlot *>(
+        dup_raw_array(src->reflection.inputs, sizeof(NmAirIoSlot), src->reflection.input_count, oom));
+    dst->reflection.outputs = static_cast<NmAirIoSlot *>(
+        dup_raw_array(src->reflection.outputs, sizeof(NmAirIoSlot), src->reflection.output_count, oom));
+    dst->reflection.func_constants = static_cast<NmAirFuncConstInfo *>(
+        dup_raw_array(src->reflection.func_constants, sizeof(NmAirFuncConstInfo), src->reflection.func_constant_count, oom));
+    dst->reflection.ubo_ranges = static_cast<NmAirUboRange *>(
+        dup_raw_array(src->reflection.ubo_ranges, sizeof(NmAirUboRange), src->reflection.ubo_range_count, oom));
+    dst->reflection.inline_samplers = static_cast<NmAirInlineSamplerInfo *>(
+        dup_raw_array(src->reflection.inline_samplers, sizeof(NmAirInlineSamplerInfo), src->reflection.inline_sampler_count, oom));
+    dst->reflection.imm_words = static_cast<uint32_t *>(
+        dup_raw_array(src->reflection.imm_words, sizeof(uint32_t), src->reflection.imm_word_count, oom));
+
+    if (oom) {
+        nm_air_shader_free(dst);
+        return NM_AIR_ERR_OUT_OF_MEMORY;
+    }
     return NM_AIR_OK;
 }
 

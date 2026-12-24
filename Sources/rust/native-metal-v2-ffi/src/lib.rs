@@ -3363,10 +3363,16 @@ fn resource_create_view_impl(
 
     let seq = g.next_view_seq;
     g.next_view_seq += 1;
+    // Preserve `ExternalIoSurface` kind on views descended from an IOSurface root (e.g.
+    // `newTextureViewWithPixelFormat:` sRGB/swizzle views) so `metal-plan`'s cache sync
+    // never misclassifies them as non-IOSurface `StorageModeShared` host buffers and
+    // forces 100+ MiB redundant per-CB CPU `dc cvac` cleans.
     let view_tok = NmResourceToken {
         id: VIEW_TOKEN_TAG | seq,
         generation: parent_desc.token.generation,
-        kind: if view_kind == 0 {
+        kind: if root_tok.kind == ResourceKind::ExternalIoSurface as u16 {
+            ResourceKind::ExternalIoSurface as u16
+        } else if view_kind == 0 {
             ResourceKind::Texture2D as u16
         } else {
             view_kind
@@ -3418,7 +3424,14 @@ fn resource_create_view_impl(
     d.view_alias_filter.insert(view_tok.id);
     d.view_alias_filter.insert(root_tok.id);
     if g.backend.is_imported_id(root_tok.id) {
-        g.imported_view_ids.insert(view_tok.id);
+        let needs_maint = (parent_desc.visibility.capability_flags
+            & native_metal_schema::visibility_flags::REQUIRES_CPU_CLEAN_BEFORE_GPU)
+            != 0
+            || parent_desc.visibility.coherency_mode
+                == native_metal_schema::CoherencyMode::HostImportExplicitMaint as u32;
+        if needs_maint {
+            g.imported_view_ids.insert(view_tok.id);
+        }
         d.imported_token_filter.insert(view_tok.id);
     }
     if let Some(&parent_samples) = g.tiled_sample_counts.get(&parent_desc.token.id) {
@@ -3729,7 +3742,14 @@ pub extern "C" fn nm_v2_resource_alloc_in_heap(
         d.view_alias_filter.insert(sub_tok.id);
         d.view_alias_filter.insert(root_tok.id);
         if g.backend.is_imported_id(root_tok.id) {
-            g.imported_view_ids.insert(sub_tok.id);
+            let needs_maint = (heap_desc.visibility.capability_flags
+                & native_metal_schema::visibility_flags::REQUIRES_CPU_CLEAN_BEFORE_GPU)
+                != 0
+                || heap_desc.visibility.coherency_mode
+                    == native_metal_schema::CoherencyMode::HostImportExplicitMaint as u32;
+            if needs_maint {
+                g.imported_view_ids.insert(sub_tok.id);
+            }
             d.imported_token_filter.insert(sub_tok.id);
         }
 
@@ -11063,6 +11083,12 @@ fn batch_commit_impl(
             recycled_vecs: None,
             deferred_cache_prep: Vec::new(),
         };
+        let prof_p1a_us = if prof_ts_va != 0 {
+            prof_t_plan.map_or(0u64, |t| t.elapsed().as_micros() as u64)
+        } else {
+            0u64
+        };
+        let prof_t_p1b = if prof_ts_va != 0 { Some(std::time::Instant::now()) } else { None };
         // Phase 1b (UNLOCKED): Run `prepare_batch_impl` strictly against `resolved_meta` with NO
         // `d.inner` lock held (falling back to locked live registry only if an un-leased token
         // triggers `PlanError::NeedsLiveRegistry`).
@@ -11171,6 +11197,12 @@ fn batch_commit_impl(
             build_nm_pm4_oq_config(oq_scratch),
         );
 
+        let prof_p1b_us = if prof_ts_va != 0 {
+            prof_t_p1b.map_or(0u64, |t| t.elapsed().as_micros() as u64)
+        } else {
+            0u64
+        };
+        let prof_t_dedup = if prof_ts_va != 0 { Some(std::time::Instant::now()) } else { None };
         // Phase 2 (UNLOCKED): Serialize wire batch AND emit A740/A750 PM4 IB segments via C++
         // `pm4-a740` completely outside `d.inner.lock()` so concurrent worker threads
         // (`resource_alloc`, `wait_fence`, `prepare_cpu_read`) are never stalled!
@@ -11183,6 +11215,11 @@ fn batch_commit_impl(
             });
             drop(bl_cpu_ptrs);
         }
+        let prof_dedup_us = if prof_ts_va != 0 {
+            prof_t_dedup.map_or(0u64, |t| t.elapsed().as_micros() as u64)
+        } else {
+            0u64
+        };
         let prof_plan_us = if prof_ts_va != 0 {
             prof_t_plan.map_or(0u64, |t| t.elapsed().as_micros() as u64)
         } else {
@@ -11440,8 +11477,9 @@ fn batch_commit_impl(
             None
         };
         // Phase 3 (locked): Cache maintenance, lease verification, kernel submit, and fence commit.
-        let Ok(mut g) = d.inner.lock() else {
-            return NM_V2_ERR_FAULT;
+        let mut g = match d.inner.lock() {
+            Ok(guard) => guard,
+            Err(_) => return NM_V2_ERR_FAULT,
         };
         d.drain_pending_cpu_writes(&mut g);
         // The committing queue's priorities go to the kernel under the same lock as the submission below,
@@ -11703,32 +11741,45 @@ fn batch_commit_impl(
         }
         let prof_clean_cnt = clean_roots.len();
         let mut prof_clean_bytes = 0u64;
+        let mut prof_clean_top: Vec<(u64, u16, u64, u32, bool)> = Vec::new();
+        let mut pending_cleans: Vec<(NmResourceToken, Option<(u32, u64)>, usize, usize)> =
+            Vec::with_capacity(clean_roots.len());
         let mut clean_err: Option<(NmResourceToken, _)> = None;
         for &(root_tok, managed_info) in &clean_roots {
-            let (clean_res, cleaned_bytes) = if let Some((_, sz_bytes)) = managed_info {
+            let (off, req_len) = if let Some((_, _)) = managed_info {
                 match g.root_dirty_byte_range.get(&root_tok.id).copied() {
-                    Some(Some((s, e))) if e > s => (
-                        g.backend.make_gpu_visible_range(root_tok, s, e - s),
-                        e - s,
-                    ),
-                    _ => (g.backend.make_gpu_visible(root_tok), sz_bytes),
+                    Some(Some((s, e))) if e > s => (s, e - s),
+                    _ => (0u64, u64::MAX),
                 }
             } else {
-                let sz = if prof_ts_va != 0 {
-                    g.registry.get_live(root_tok).ok().map_or(0, |m| m.descriptor.gpu_addr.size_bytes)
-                } else { 0 };
-                (g.backend.make_gpu_visible(root_tok), sz)
+                (0u64, u64::MAX)
             };
-            prof_clean_bytes = prof_clean_bytes.saturating_add(cleaned_bytes);
-            if let Err(e) = clean_res {
-                clean_err = Some((root_tok, e));
-                break;
-            }
-            g.root_dirty_byte_range.remove(&root_tok.id);
-            if let Some((cur_gen, _)) = managed_info {
-                g.root_cleaned_cpu_gen.insert(root_tok.id, cur_gen);
-                g.telemetry.cache_clean_calls = g.telemetry.cache_clean_calls.saturating_add(1);
-                g.telemetry.cache_clean_bytes = g.telemetry.cache_clean_bytes.saturating_add(cleaned_bytes);
+            match g.backend.prepare_gpu_visible_range(root_tok, off, req_len) {
+                Ok(Some((ptr, len))) => {
+                    prof_clean_bytes = prof_clean_bytes.saturating_add(len as u64);
+                    if prof_ts_va != 0 {
+                        let coh = g
+                            .registry
+                            .get_live(root_tok)
+                            .ok()
+                            .map_or(0, |m| m.descriptor.visibility.coherency_mode);
+                        prof_clean_top.push((
+                            root_tok.id,
+                            root_tok.kind,
+                            len as u64,
+                            coh,
+                            managed_info.is_some(),
+                        ));
+                    }
+                    pending_cleans.push((root_tok, managed_info, ptr, len));
+                }
+                Ok(None) => {
+                    pending_cleans.push((root_tok, managed_info, 0, 0));
+                }
+                Err(e) => {
+                    clean_err = Some((root_tok, e));
+                    break;
+                }
             }
         }
         if clean_roots.capacity() <= 1024 {
@@ -11742,6 +11793,46 @@ fn batch_commit_impl(
             }
             g.last_error = format!("make_gpu_visible(tok={}) failed: {:?}", root_tok.id, e);
             return NM_V2_ERR_BACKEND;
+        }
+        // Run ARM64 `dc cvac` strictly OUTSIDE `d.inner.lock()` on Apple tunnel submits
+        // (Phase 1 already pinned every leased resource/root in `g.registry` and submit guard
+        // serializes submits), eliminating multi-ms `d.inner.lock()` stalls on concurrent allocs.
+        let has_real_cleans = pending_cleans.iter().any(|&(_, _, ptr, len)| ptr != 0 && len > 0);
+        if pin_in_phase1 && has_real_cleans {
+            drop(g);
+            for &(_, _, ptr, len) in &pending_cleans {
+                if ptr != 0 && len > 0 {
+                    backend_xnu_adreno::clean_dcache_range_unlocked(ptr, len);
+                }
+            }
+            g = match d.inner.lock() {
+                Ok(guard) => guard,
+                Err(_) => return NM_V2_ERR_FAULT,
+            };
+            if g.backend.address_space_generation() != as_gen {
+                let freed = g.registry.unpin_prepared_leases(&frozen.leases);
+                g.finish_retired_tokens(freed);
+                g.last_error = "address-space generation changed during unlocked dcache clean".to_string();
+                return NM_V2_ERR_BACKEND;
+            }
+        } else {
+            for &(_, _, ptr, len) in &pending_cleans {
+                if ptr != 0 && len > 0 {
+                    backend_xnu_adreno::clean_dcache_range_unlocked(ptr, len);
+                }
+            }
+        }
+        for &(root_tok, managed_info, ptr, len) in &pending_cleans {
+            if ptr != 0 && len > 0 {
+                g.backend.record_cpu_clean(len);
+            }
+            g.root_dirty_byte_range.remove(&root_tok.id);
+            if let Some((cur_gen, _)) = managed_info {
+                g.root_cleaned_cpu_gen.insert(root_tok.id, cur_gen);
+                g.telemetry.cache_clean_calls = g.telemetry.cache_clean_calls.saturating_add(1);
+                g.telemetry.cache_clean_bytes =
+                    g.telemetry.cache_clean_bytes.saturating_add(len as u64);
+            }
         }
         let prof_clean_us = prof_t2.map_or(0u64, |t| t.elapsed().as_micros() as u64);
         let prof_t3 = if prof_ts_va != 0 { Some(std::time::Instant::now()) } else { None };
@@ -12331,7 +12422,7 @@ fn batch_commit_impl(
         vsc_commit_pin.disarm_locked(&mut g);
         let prof_submit_id = g.telemetry.submit_count;
         let prof_submit_us = prof_t3.map_or(0u64, |t| t.elapsed().as_micros() as u64);
-        let _ = (prof_ser_us, prof_emit_us, prof_clean_us, prof_submit_us, prof_clean_cnt, prof_clean_bytes, prof_lease_cnt, prof_cmd_cnt);
+        let _ = (prof_ser_us, prof_emit_us, prof_clean_us, prof_submit_us, prof_p1a_us, prof_p1b_us, prof_dedup_us, prof_clean_cnt, prof_clean_bytes, prof_lease_cnt, prof_cmd_cnt);
         let _ = (prof_ts_va, prof_ts_cpu, prof_ts_tok, prof_submit_id, prof_from_trigger, &prof_trigger_path, &fb_adapt_cfg);
         #[cfg(all(target_vendor = "apple", not(test), not(feature = "host-mock")))]
         {
@@ -12445,7 +12536,7 @@ fn batch_commit_impl(
                     }
                     let _ = writeln!(
                         report,
-                        "[NM-PROF pid={} sub=#{} fence={}] total={:.2}ms (gmem={:.2}ms sys={:.2}ms cs={:.2}ms cs_ind={:.2}ms blit={:.2}ms gaps={:.2}ms tail={:.2}ms other={:.2}ms) entries={} slots={} draws={} bar={} | cpu_us(plan={} ser={} emit={} clean={} sub={}) cleans={}({}KB) leases={} cmds={}",
+                        "[NM-PROF pid={} sub=#{} fence={}] total={:.2}ms (gmem={:.2}ms sys={:.2}ms cs={:.2}ms cs_ind={:.2}ms blit={:.2}ms gaps={:.2}ms tail={:.2}ms other={:.2}ms) entries={} slots={} draws={} bar={} | cpu_us(plan={}[p1a={},p1b={},dd={}] ser={} emit={} clean={} sub={}) cleans={}({}KB) leases={} cmds={}",
                         std::process::id(),
                         prof_submit_id,
                         fence.value,
@@ -12463,6 +12554,9 @@ fn batch_commit_impl(
                         total_draws,
                         total_bar,
                         prof_plan_us,
+                        prof_p1a_us,
+                        prof_p1b_us,
+                        prof_dedup_us,
                         prof_ser_us,
                         prof_emit_us,
                         prof_clean_us,
@@ -12472,6 +12566,22 @@ fn batch_commit_impl(
                         prof_lease_cnt,
                         prof_cmd_cnt
                     );
+                    if !prof_clean_top.is_empty() {
+                        prof_clean_top.sort_by(|a, b| b.2.cmp(&a.2));
+                        let mut top_s = String::from("  CLEAN_TOP:");
+                        for &(tid, kind, sz, coh, mgd) in prof_clean_top.iter().take(6) {
+                            let _ = write!(
+                                top_s,
+                                " tok={}k{}={}KB(c{},m{})",
+                                tid,
+                                kind,
+                                sz / 1024,
+                                coh,
+                                u8::from(mgd)
+                            );
+                        }
+                        let _ = writeln!(report, "{}", top_s);
+                    }
                     let mut prev_end_slot = b_start;
                     for (idx, e) in entries.iter().enumerate() {
                         if e.kind == 7 {

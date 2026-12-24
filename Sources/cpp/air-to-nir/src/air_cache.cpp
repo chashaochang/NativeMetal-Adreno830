@@ -243,6 +243,10 @@ void hash_linked_func(const NmAirLinkedFunction &lf, uint8_t out_hash[32], std::
 
 bool mkdir_p(const std::string &path) {
     if (path.empty()) return false;
+    struct stat fast_st{};
+    if (::stat(path.c_str(), &fast_st) == 0) {
+        return S_ISDIR(fast_st.st_mode);
+    }
     std::string cur;
     size_t start = 0;
     if (path[0] == '/') {
@@ -255,13 +259,15 @@ bool mkdir_p(const std::string &path) {
         if (slash > start) {
             if (!cur.empty() && cur.back() != '/') cur.push_back('/');
             cur.append(path, start, slash - start);
-            if (::mkdir(cur.c_str(), 0755) == 0) {
+            struct stat st{};
+            if (::stat(cur.c_str(), &st) == 0) {
+                if (!S_ISDIR(st.st_mode)) return false;
+            } else if (::mkdir(cur.c_str(), 0755) == 0) {
                 struct stat dst{};
                 if (::stat(cur.c_str(), &dst) == 0 && (dst.st_mode & 0555) != 0555) {
                     (void)::chmod(cur.c_str(), 0755);
                 }
             } else if (errno != EEXIST) {
-                struct stat st{};
                 if (::stat(cur.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return false;
             }
         }
@@ -284,7 +290,7 @@ bool write_all(int fd, const uint8_t *buf, size_t len) {
 }
 
 bool fsync_fd(int fd) {
-#ifdef F_FULLFSYNC
+#if defined(F_FULLFSYNC) && (!defined(__APPLE__) || (defined(TARGET_OS_OSX) && TARGET_OS_OSX))
     if (::fcntl(fd, F_FULLFSYNC) == 0) return true;
 #endif
     return ::fsync(fd) == 0;

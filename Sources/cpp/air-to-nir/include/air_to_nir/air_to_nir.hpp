@@ -123,6 +123,7 @@ struct LoweredReflectionMeta {
     bool uses_discard = false;
     bool uses_subgroups = false;
     bool uses_shared_mem = false;
+    bool cs_simd32 = false;
 };
 
 struct LoweringResult {
