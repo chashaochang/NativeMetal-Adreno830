@@ -1,5 +1,11 @@
 # NativeMetal · Adreno 830
 
+![GPU](https://img.shields.io/badge/GPU-Adreno%20830%20(0x44050001)-0EA5E9?style=flat-square)
+![SoC](https://img.shields.io/badge/SoC-SM8750-E11D48?style=flat-square)
+![iOS](https://img.shields.io/badge/iOS-26.6.2%20(23G90)-111827?style=flat-square)
+![GMEM](https://img.shields.io/badge/GMEM-12%20MiB%20%7C%20UBWC4-4F46E5?style=flat-square)
+![Upstream](https://img.shields.io/badge/Upstream-UniXNU%2FNativeMetal%20%2B%20Mesa-16A34A?style=flat-square)
+
 Companion GPU repo for [chashaochang/nx789j-hackios](https://github.com/chashaochang/nx789j-hackios), holding the Metal V2 patches, Mesa IR3 changes, and Linux `arm64e` cross-build scripts for RedMagic 10 Pro (`NX789J` / SM8750 / Adreno 830) on iOS 26.6.2.
 
 [中文](README.md) · [Screenshots](#screenshots) · [Changes From Upstream](#changes-from-upstream) · [Benchmarks](#benchmarks) · [Changelog](CHANGELOG.md) · [Layout](#repository-layout) · [Verification](#verification--cross-build) · [Upstream & Credits](#upstream--credits) · [AI Guide](AI_GUIDE.md) · [Notice](NOTICE.md)

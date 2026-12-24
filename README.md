@@ -1,5 +1,11 @@
 # NativeMetal · Adreno 830
 
+![GPU](https://img.shields.io/badge/GPU-Adreno%20830%20(0x44050001)-0EA5E9?style=flat-square)
+![SoC](https://img.shields.io/badge/SoC-SM8750-E11D48?style=flat-square)
+![iOS](https://img.shields.io/badge/iOS-26.6.2%20(23G90)-111827?style=flat-square)
+![GMEM](https://img.shields.io/badge/GMEM-12%20MiB%20%7C%20UBWC4-4F46E5?style=flat-square)
+![Upstream](https://img.shields.io/badge/Upstream-UniXNU%2FNativeMetal%20%2B%20Mesa-16A34A?style=flat-square)
+
 [chashaochang/nx789j-hackios](https://github.com/chashaochang/nx789j-hackios) 的图形伴生仓，收录红魔 10 Pro（`NX789J` / SM8750 / Adreno 830）在 iOS 26.6.2 上的 Metal V2 补丁、Mesa IR3 改动和 Linux `arm64e` 交叉编译脚本。
 
 [English](README_EN.md) · [实机截图](#实机截图) · [相对上游改了什么](#相对上游改了什么) · [实测数据](#实测数据) · [更新日志](CHANGELOG.md) · [目录结构](#目录结构) · [离线验证](#离线验证和交叉构建) · [上游和致谢](#上游和致谢) · [AI 指南](AI_GUIDE.md) · [许可说明](NOTICE.md)
