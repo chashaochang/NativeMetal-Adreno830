@@ -6,7 +6,8 @@
       "source": "split/GPU_AI_GUIDE.md"
     },
     "CHANGELOG.md": {
-      "sha256": "4aab0a13e07b6a0ecb2bed0b3c26431e6bd69607288661a466fd0a2564815694",
+      "before_edit_sha256": "4aab0a13e07b6a0ecb2bed0b3c26431e6bd69607288661a466fd0a2564815694",
+      "sha256": "8dccbd9da3ba20349c56407d64fa448bb55e9463503b1a751b0ce97865a2cb08",
       "source": "split/gpu_docs/CHANGELOG.md"
     },
     "LICENSE": {
@@ -36,13 +37,13 @@
       "source": "split/rights/gpu/NOTICE.md"
     },
     "README.md": {
-      "before_edit_sha256": "151c3c70994671d5e175809d80f4f66fe1430b10200fd7d1e1db6ba5056be941",
-      "sha256": "63d6394eccfdbe1a91b2d7f6ed855f686b47682b86f846d07f9aa7baba3e9acc",
+      "before_edit_sha256": "63d6394eccfdbe1a91b2d7f6ed855f686b47682b86f846d07f9aa7baba3e9acc",
+      "sha256": "6e17afafd5450e7f77a9e83db5af3b176a56693cafbf3c995d5714c044cdab34",
       "source": "split/gpu_docs/README.md"
     },
     "README_EN.md": {
-      "before_edit_sha256": "bbe9d2e79e0d8acbb4df97fc24c8f0dcf44c05e66dd4d9c696ee73a85a902b52",
-      "sha256": "e56929aaf5f0f3fe9ecc48d3ac078b94bc1ea9f8a14c961005fc88c61605dce1",
+      "before_edit_sha256": "e56929aaf5f0f3fe9ecc48d3ac078b94bc1ea9f8a14c961005fc88c61605dce1",
+      "sha256": "0c260d170cfb749293237e4f218936d656824838808a12da03bc31bdc67e0002",
       "source": "split/gpu_docs/README_EN.md"
     },
     "Sources/cpp/air-to-nir/include/air_to_nir/air_cache_cabi.h": {

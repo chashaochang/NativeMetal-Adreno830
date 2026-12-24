@@ -10,7 +10,7 @@ Companion GPU repo for [chashaochang/nx789j-hackios](https://github.com/chashaoc
 
 [中文](README.md) · [Screenshots](#screenshots) · [Changes From Upstream](#changes-from-upstream) · [Benchmarks](#benchmarks) · [Changelog](CHANGELOG.md) · [Layout](#repository-layout) · [Verification](#verification--cross-build) · [Upstream & Credits](#upstream--credits) · [AI Guide](AI_GUIDE.md) · [Notice](NOTICE.md)
 
-Built on [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal) (`9ab2d5a`) and [Mesa Turnip / Freedreno](https://gitlab.freedesktop.org/mesa/mesa) (`85fda3b`). Includes patches for 46 NativeMetal files, 22 Mesa diffs, 3 LLVM IR shaders, Linux cross-build scripts, and an offline verification runner. No Apple SDK, Mesa static libs, Rust toolchain, prebuilt driver, or `ldid` is included.
+Built on [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal) (`9ab2d5a`) and [Mesa Freedreno / IR3](https://gitlab.freedesktop.org/mesa/mesa) (`85fda3b`). `NativeMetal V2` emits native hardware commands via `Metal -> AIR -> NIR/IR3 -> Adreno PM4` directly, with no Vulkan or Turnip runtime. Tested on a 256 GB / 12 GiB RedMagic 10 Pro (third-party Android 17 HyperOS port in Slot B, not stock RedMagic OS). Includes patches for 46 NativeMetal files, 22 Mesa diffs, 3 LLVM IR shaders, Linux cross-build scripts, and an offline verification runner. No Apple SDK, Mesa static libs, Rust toolchain, prebuilt driver, or `ldid` is included.
 
 ## Screenshots
 
@@ -82,7 +82,7 @@ Expected output: `NativeMetal 46 files verified`, `Mesa 22 files verified`, `Sha
 
 ## Upstream & Credits
 
-Built on [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal), [Mesa Turnip / Freedreno](https://gitlab.freedesktop.org/mesa/mesa), [oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel) (Arcturus), and [GIT-LINCC/nx789j-hakios-ios26](https://github.com/GIT-LINCC/nx789j-hakios-ios26).
+Built on [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal), [Mesa Freedreno / IR3](https://gitlab.freedesktop.org/mesa/mesa), [oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel) (Arcturus), and [GIT-LINCC/nx789j-hakios-ios26](https://github.com/GIT-LINCC/nx789j-hakios-ios26).
 
 <details>
 <summary>Show full upstream commits and license details</summary>
@@ -92,10 +92,10 @@ Built on [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal), [Mesa Turn
 | Project / Author | Baseline / Ref | Scope & License |
 | --- | --- | --- |
 | **[UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal)** (UniXNU contributors, `breezeczz`, `filipnavara`, et al.) | `9ab2d5afa41a32601cbdb9a6d870a22409c403e9` (incl. `PR #71–#75`, cherry-picked `#80/#81/#84/#87/#88`) | Metal V2, PM4/GMEM/UBWC4, AIR-to-NIR, Rust scheduler. Root [`LICENSE`](LICENSE) / [`patches/NativeMetal.LICENSE`](patches/NativeMetal.LICENSE) (`BSD-2-Clause-Patent`); `MetalSdk26Compat.h` & `build_ios_bundle.py` marked [`LICENSES/MIT`](LICENSES/MIT). |
-| **[Mesa Turnip / Freedreno](https://gitlab.freedesktop.org/mesa/mesa)** | `85fda3b36405bcaea8bffc64aa4f2651dc90770d` (tree `b72ff1eb2138026ed6aba524770899faabf7d7c8`) | [`patches/Mesa.patch`](patches/Mesa.patch) covers 22 files (21 `MIT`, `src/util/os_misc.c` retains VMware text), plus 2 A8xx XML register headers. See [`LICENSES/Mesa-notices.txt`](LICENSES/Mesa-notices.txt) and [`patches/Mesa-license.rst`](patches/Mesa-license.rst). |
+| **[Mesa Freedreno / IR3](https://gitlab.freedesktop.org/mesa/mesa)** | `85fda3b36405bcaea8bffc64aa4f2651dc90770d` (tree `b72ff1eb2138026ed6aba524770899faabf7d7c8`) | [`patches/Mesa.patch`](patches/Mesa.patch) covers 22 files (21 `MIT`, `src/util/os_misc.c` retains VMware text), plus 2 A8xx XML register headers. See [`LICENSES/Mesa-notices.txt`](LICENSES/Mesa-notices.txt) and [`patches/Mesa-license.rst`](patches/Mesa-license.rst). |
 | **[oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel)** (Arcturus / HakiOS authors) | Checked at `af2c28996adea7dabcc63fe323a8170e1e8b9dd3` (exact source revision pending confirmation) | Arcturus code in `air_to_nir.hpp`, `air_to_nir_cabi.h`, `ir3_pipeline.cpp`, `NativeAdrenoMetalV2.mm`; retains [`LICENSES/Arcturus.MIT`](LICENSES/Arcturus.MIT). |
 | **[GIT-LINCC/nx789j-hakios-ios26](https://github.com/GIT-LINCC/nx789j-hakios-ios26)** (LINCC) | `v76` (`2399474bf91ca7bde0b535b628e609440dfd3cf6`) | Kernel `RedwoodGPU` UAPI, `MiniIOSurface`, device integration base. |
-| **[steelbrain/metal2vulkan](https://github.com/steelbrain/metal2vulkan)**, LLVM, Rust, `ldid` | `llvm-as 17.0.6`, etc. | Shader references, IR assembly, cross-compile & signing (user-supplied). |
+| **LLVM, Rust, `ldid`** | `llvm-as 17.0.6`, etc. | LLVM IR assembly, cross-compile & signing (user-supplied). |
 
 Per-file provenance & SHA-256: [`SOURCES.json`](SOURCES.json) and [`NOTICE.md`](NOTICE.md).
 

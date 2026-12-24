@@ -10,7 +10,7 @@
 
 [English](README_EN.md) · [实机截图](#实机截图) · [相对上游改了什么](#相对上游改了什么) · [实测数据](#实测数据) · [更新日志](CHANGELOG.md) · [目录结构](#目录结构) · [离线验证](#离线验证和交叉构建) · [上游和致谢](#上游和致谢) · [AI 指南](AI_GUIDE.md) · [许可说明](NOTICE.md)
 
-基于 [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal)（`9ab2d5a`）和 [Mesa Turnip / Freedreno](https://gitlab.freedesktop.org/mesa/mesa)（`85fda3b`）。仓里包含 46 个 NativeMetal 改动文件的补丁、22 个 Mesa 文件差异、3 份 LLVM IR 着色器源、Linux 交叉构建工具和离线校验脚本；不包含 Apple SDK、Mesa 静态库、Rust 工具链、预编译驱动或 `ldid`。
+基于 [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal)（`9ab2d5a`）和 [Mesa Freedreno / IR3](https://gitlab.freedesktop.org/mesa/mesa)（`85fda3b`）。`NativeMetal V2` 直接走 `Metal -> AIR -> NIR/IR3 -> Adreno PM4` 原生硬件命令提交，不经过 Vulkan 或 Turnip 运行时。测试机为 256 GB / 12 GiB 红魔 10 Pro（Slot B 为第三方 Android 17 HyperOS 底包，非红魔官方系统）。仓里包含 46 个 NativeMetal 改动文件的补丁、22 个 Mesa 文件差异、3 份 LLVM IR 着色器源、Linux 交叉构建工具和离线校验脚本；不包含 Apple SDK、Mesa 静态库、Rust 工具链、预编译驱动或 `ldid`。
 
 ## 实机截图
 
@@ -82,7 +82,7 @@ python3 -B tests/check_gpu.py "$NM" "$MESA"
 
 ## 上游和致谢
 
-核心代码来自 [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal)、[Mesa Turnip / Freedreno](https://gitlab.freedesktop.org/mesa/mesa)、[oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel)（Arcturus）和 [GIT-LINCC/nx789j-hakios-ios26](https://github.com/GIT-LINCC/nx789j-hakios-ios26)。
+核心代码来自 [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal)、[Mesa Freedreno / IR3](https://gitlab.freedesktop.org/mesa/mesa)、[oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel)（Arcturus）和 [GIT-LINCC/nx789j-hakios-ios26](https://github.com/GIT-LINCC/nx789j-hakios-ios26)。
 
 <details>
 <summary>展开查看完整上游出处、基线提交和许可文件</summary>
@@ -92,10 +92,10 @@ python3 -B tests/check_gpu.py "$NM" "$MESA"
 | 项目 / 作者 | 基线提交 / 引用 | 对应范围和许可 |
 | --- | --- | --- |
 | **[UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal)**（UniXNU contributors、`breezeczz`、`filipnavara` 等） | `9ab2d5afa41a32601cbdb9a6d870a22409c403e9`（含 `PR #71–#75`，另摘取 `#80/#81/#84/#87/#88`） | Metal V2、PM4/GMEM/UBWC4、AIR-to-NIR、Rust 调度。根许可 [`LICENSE`](LICENSE) / [`patches/NativeMetal.LICENSE`](patches/NativeMetal.LICENSE)（`BSD-2-Clause-Patent`）；`MetalSdk26Compat.h` 和 `build_ios_bundle.py` 标 [`LICENSES/MIT`](LICENSES/MIT)。 |
-| **[Mesa Turnip / Freedreno](https://gitlab.freedesktop.org/mesa/mesa)** | `85fda3b36405bcaea8bffc64aa4f2651dc90770d`（tree `b72ff1eb2138026ed6aba524770899faabf7d7c8`） | [`patches/Mesa.patch`](patches/Mesa.patch) 改了 22 个文件（21 个 `MIT`，`src/util/os_misc.c` 保留 VMware 原文），另有 2 个 A8xx XML 寄存器头。见 [`LICENSES/Mesa-notices.txt`](LICENSES/Mesa-notices.txt) 和 [`patches/Mesa-license.rst`](patches/Mesa-license.rst)。 |
+| **[Mesa Freedreno / IR3](https://gitlab.freedesktop.org/mesa/mesa)** | `85fda3b36405bcaea8bffc64aa4f2651dc90770d`（tree `b72ff1eb2138026ed6aba524770899faabf7d7c8`） | [`patches/Mesa.patch`](patches/Mesa.patch) 改了 22 个文件（21 个 `MIT`，`src/util/os_misc.c` 保留 VMware 原文），另有 2 个 A8xx XML 寄存器头。见 [`LICENSES/Mesa-notices.txt`](LICENSES/Mesa-notices.txt) 和 [`patches/Mesa-license.rst`](patches/Mesa-license.rst)。 |
 | **[oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel)**（Arcturus / HakiOS 作者） | 许可核对版本 `af2c28996adea7dabcc63fe323a8170e1e8b9dd3`（实际改编源版本待确认） | `air_to_nir.hpp`、`air_to_nir_cabi.h`、`ir3_pipeline.cpp`、`NativeAdrenoMetalV2.mm` 中的 Arcturus 改编部分，保留 [`LICENSES/Arcturus.MIT`](LICENSES/Arcturus.MIT)。 |
 | **[GIT-LINCC/nx789j-hakios-ios26](https://github.com/GIT-LINCC/nx789j-hakios-ios26)**（LINCC） | `v76`（`2399474bf91ca7bde0b535b628e609440dfd3cf6`） | 内核态 `RedwoodGPU` UAPI、`MiniIOSurface` 和设备端集成基线。 |
-| **[steelbrain/metal2vulkan](https://github.com/steelbrain/metal2vulkan)**、LLVM、Rust、`ldid` | `llvm-as 17.0.6` 等 | 着色器生态参考、IR 汇编、交叉编译和签名（用户自备）。 |
+| **LLVM、Rust、`ldid`** | `llvm-as 17.0.6` 等 | LLVM IR 汇编、交叉编译和签名（用户自备）。 |
 
 逐文件来源和 SHA-256 见 [`SOURCES.json`](SOURCES.json)，版权汇总见 [`NOTICE.md`](NOTICE.md)。
 

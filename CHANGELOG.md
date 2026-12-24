@@ -3,7 +3,7 @@
 > 本文件记录 **NativeMetal · Adreno 830** 伴生仓相比上游基线的阶段演进、正确性修复、性能优化、Mesa 改动与构建工具补充。
 >
 > - **NativeMetal 上游基线**：[`UniXNU/NativeMetal`](https://github.com/UniXNU/NativeMetal) `9ab2d5afa41a32601cbdb9a6d870a22409c403e9`（目标 `613e34c8ad63e5735a767e51fcd8d2e9529e0f8f`，共 83 个提交）
-> - **Mesa 上游基线**：[`Mesa` Turnip / Freedreno](https://gitlab.freedesktop.org/mesa/mesa) `85fda3b36405bcaea8bffc64aa4f2651dc90770d`（22 个跟踪文件修改）
+> - **Mesa 上游基线**：[`Mesa` Freedreno / IR3](https://gitlab.freedesktop.org/mesa/mesa) `85fda3b36405bcaea8bffc64aa4f2651dc90770d`（22 个跟踪文件修改）
 > - **配套主仓**：[`chashaochang/nx789j-hackios`](https://github.com/chashaochang/nx789j-hackios)（基于 `GIT-LINCC/nx789j-hakios-ios26` `v76`）
 
 ---
@@ -22,7 +22,7 @@
 
 ## 三、同步、UBWC4 与 iOS 26 Liquid Glass（Stage 5C–6，`bba49af..979124d`）
 
-- **Stage 5C–5G**：支持 `CACHED_COHERENT`、`SUBMIT_MANIFEST_FLEX` 与 `backboardd` `RealtimeExecutor`；补齐 `ir3` A830 `preamble`/`waves32`/`ldga`、`FastSync`/`ubwc` quirk 与 `nm_perf_probe`；引入 Turnip 延迟 pass-end 同步、`SYSMEM` 通用 clear 与合并 G1/G2/G3 单 WFI 屏障。
+- **Stage 5C–5G**：支持 `CACHED_COHERENT`、`SUBMIT_MANIFEST_FLEX` 与 `backboardd` `RealtimeExecutor`；补齐 `ir3` A830 `preamble`/`waves32`/`ldga`、`FastSync`/`ubwc` quirk 与 `nm_perf_probe`；借鉴 Turnip 延迟 pass-end 同步思路、`SYSMEM` 通用 clear 与合并 G1/G2/G3 单 WFI 屏障。
 - **Stage 6 Wave 2–3**：异步只读 shadow 回收、硬件 LRZ、MRT/动态脏域追踪、`96M` 池、只读深度模板快跳与选择性上游同步；修复非对称 `MUTABLEEN` 并恢复安全 A830 UBWC 白名单。
 - **独立 fence 连接与 Apple3 / XR10**：将 `RedwoodGPU` fence 等待隔离至独立 `wait_connect`；允许 7-bit `branchstack` 至 `127`（修复 Apple3 Liquid Glass `fs_branchstack==64` 崩溃）；承载 GPU 持有 `XR10`（`550..577`）至 `RGBA16Float`；默认启用双平面 GPU YCbCr/XR10 路径并修复多平面 `IOSurface` root 复用。
 
