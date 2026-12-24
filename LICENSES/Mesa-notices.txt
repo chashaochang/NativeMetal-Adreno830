@@ -1,0 +1,119 @@
+Mesa 85fda3b36405bcaea8bffc64aa4f2651dc90770d
+
+The following files carry SPDX-License-Identifier: MIT. See MIT in this directory.
+
+meson.build
+Copyright © 2017-2020 Intel Corporation
+
+src/freedreno/common/freedreno_dev_info.h
+Copyright © 2020 Valve Corporation
+
+src/freedreno/common/freedreno_devices.py
+Copyright © 2021 Google, Inc.
+
+src/freedreno/ir3/instr-a3xx.h
+Copyright © 2013 Rob Clark
+
+src/freedreno/ir3/ir3.c
+Copyright © 2012 Rob Clark
+
+src/freedreno/ir3/ir3.h
+Copyright © 2013 Rob Clark
+
+src/freedreno/ir3/ir3_a6xx.c
+Copyright © 2017-2018 Rob Clark
+
+src/freedreno/ir3/ir3_alias.c
+Copyright 2024 Igalia S.L.
+
+src/freedreno/ir3/ir3_cf.c
+Copyright © 2019 Google.
+
+src/freedreno/ir3/ir3_context.c
+Copyright © 2015-2018 Rob Clark
+
+src/freedreno/ir3/ir3_disk_cache.c
+Copyright © 2020 Google, Inc.
+
+src/freedreno/ir3/ir3_merge_regs.c
+Copyright © 2021 Valve Corporation
+
+src/freedreno/ir3/ir3_nir.c
+Copyright © 2015 Rob Clark
+
+src/freedreno/ir3/ir3_nir.h
+Copyright © 2015 Rob Clark
+
+src/freedreno/ir3/ir3_nir_analyze_ubo_ranges.c
+Copyright © 2019 Google, Inc.
+
+src/freedreno/ir3/ir3_nir_lower_64b.c
+Copyright © 2021 Google, Inc.
+
+src/freedreno/ir3/ir3_nir_opt_preamble.c
+Copyright © 2021 Valve Corporation
+
+src/freedreno/ir3/ir3_preamble.c
+Copyright © 2025 Igalia S.L.
+
+src/freedreno/ir3/ir3_ra.c
+Copyright © 2021 Valve Corporation
+Copyright © 2014 Rob Clark
+
+src/freedreno/ir3/ir3_sched.c
+Copyright © 2014 Rob Clark
+
+src/freedreno/ir3/ir3_shader.h
+Copyright © 2014 Rob Clark
+
+src/util/os_misc.c
+/**************************************************************************
+ *
+ * Copyright 2008-2010 VMware, Inc.
+ * All Rights Reserved.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a
+ * copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sub license, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice (including the
+ * next paragraph) shall be included in all copies or substantial portions
+ * of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+ * OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.
+ * IN NO EVENT SHALL VMWARE AND/OR ITS SUPPLIERS BE LIABLE FOR
+ * ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+ * TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+ * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ **************************************************************************/
+
+src/freedreno/registers/freedreno_copyright.xml
+Imported by adreno/a8xx_descriptors.xml and adreno/a8xx_enums.xml.
+Copyright 2013 Rob Clark, Ilia Mirkin
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice (including the
+next paragraph) shall be included in all copies or substantial
+portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE COPYRIGHT OWNER(S) AND/OR ITS SUPPLIERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

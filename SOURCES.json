@@ -12,8 +12,28 @@
         "BSD-2-Clause-Patent"
       ]
     },
+    "LICENSES/Arcturus.MIT": {
+      "sha256": "c06ebee256f3538527ce4fffb058430fc4b202fed08ad4cbbd0b455338241c66",
+      "source": "split/rights/gpu/LICENSES/Arcturus.MIT"
+    },
+    "LICENSES/MIT": {
+      "sha256": "9645fb6e878aebd5e959be648a71973a108d4aa0d18eee478d0579066ad99958",
+      "source": "split/rights/common/LICENSES/MIT"
+    },
+    "LICENSES/Mesa-notices.txt": {
+      "sha256": "a823d376074f7781d5b5424e6e7af46cf6eb42b9bc6eb58f3065a99fe2fe0fb9",
+      "source": "split/rights/gpu/LICENSES/Mesa-notices.txt",
+      "spdx_mentions": [
+        "MIT. See MIT in this directory."
+      ]
+    },
+    "NOTICE.md": {
+      "sha256": "45fe3e9a93b4eb4b58e1c6eef504e2c589c59084414150f8066f368b44ce7827",
+      "source": "split/rights/gpu/NOTICE.md"
+    },
     "README.md": {
-      "sha256": "ad3e6b75f6c1cd415108c11a2322fb3ed966e2b1c2d4f9aeccfc8d87be895eee",
+      "before_edit_sha256": "ad3e6b75f6c1cd415108c11a2322fb3ed966e2b1c2d4f9aeccfc8d87be895eee",
+      "sha256": "3d2b3f0cbd8d34e3bd2ee489766eba51ed0773a912248c819f1422b41c820c91",
       "source": "split/GPU.md"
     },
     "Sources/cpp/air-to-nir/include/air_to_nir/air_cache_cabi.h": {

@@ -1,6 +1,6 @@
 # NativeMetal · Adreno 830
 
-[AI 协作指南](AI_GUIDE.md) · [源码目录](Sources/) · [改动记录](patches/README.md) · [来源清单](SOURCES.json)
+[AI 协作指南](AI_GUIDE.md) · [源码目录](Sources/) · [改动记录](patches/README.md) · [来源清单](SOURCES.json) · [许可声明](NOTICE.md)
 
 红魔 10 Pro 上的 iOS 应用通过 Metal 绘图。这份源码记录了让 Adreno 830 处理这些绘图任务所做的改动。
 
