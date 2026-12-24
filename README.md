@@ -1,17 +1,96 @@
 # NativeMetal · Adreno 830
 
-[AI 协作指南](AI_GUIDE.md) · [源码目录](Sources/) · [改动记录](patches/README.md) · [来源清单](SOURCES.json) · [许可声明](NOTICE.md)
+[chashaochang/nx789j-hackios](https://github.com/chashaochang/nx789j-hackios) 的图形伴生仓，收录红魔 10 Pro（`NX789J` / SM8750 / Adreno 830）在 iOS 26.6.2 上的 Metal V2 补丁、Mesa IR3 改动和 Linux `arm64e` 交叉编译脚本。
 
-红魔 10 Pro 上的 iOS 应用通过 Metal 绘图。这份源码记录了让 Adreno 830 处理这些绘图任务所做的改动。
+[English](README_EN.md) · [实机截图](#实机截图) · [相对上游改了什么](#相对上游改了什么) · [实测数据](#实测数据) · [更新日志](CHANGELOG.md) · [目录结构](#目录结构) · [离线验证](#离线验证和交叉构建) · [上游和致谢](#上游和致谢) · [AI 指南](AI_GUIDE.md) · [许可说明](NOTICE.md)
 
-如果你想了解横屏时画面怎样旋转、视频颜色怎样转换，先看[画面处理](Sources/objc/NativeAdrenoMetalV2/)。想了解多个绘图任务怎样安排执行，可以从[任务调度](Sources/rust/metal-plan/src/)开始。
+基于 [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal)（`9ab2d5a`）和 [Mesa Turnip / Freedreno](https://gitlab.freedesktop.org/mesa/mesa)（`85fda3b`）。仓里包含 46 个 NativeMetal 改动文件的补丁、22 个 Mesa 文件差异、3 份 LLVM IR 着色器源、Linux 交叉构建工具和离线校验脚本；不包含 Apple SDK、Mesa 静态库、Rust 工具链、预编译驱动或 `ldid`。
 
-**这里能下载驱动吗？** 当前提供改动源码、补丁和离线测试。完整构建需要另备上游源码与工具链，仓库没有可直接安装的驱动。离线测试也无法判断游戏是否流畅、画面是否正确。
+## 实机截图
 
-## 想验证这些改动？
+下面 4 张是从主仓摘过来的真机截图（约 259 KB），用来看横竖屏控制中心、半透明悬浮层和 120 帧游戏的渲染结果：
 
-请让 AI 助手先读 [AI_GUIDE.md](AI_GUIDE.md)，再用你本地的 NativeMetal 和 Mesa 源码验证补丁。整个检查无需连接手机，也无需切换原仓库的分支。
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/assets/showcase/08_gamespace_hud.jpg" width="420" alt="双翼游戏空间 HUD"/><br/><sub>双翼游戏空间悬浮条叠加</sub></td>
+    <td align="center" width="50%"><img src="docs/assets/showcase/09_gaming_120fps.jpg" width="420" alt="120 帧游戏"/><br/><sub>120 帧游戏（<code>FPS 120 / 10ms</code>）</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="docs/assets/showcase/18_cc_landscape.jpg" width="420" alt="横屏控制中心"/><br/><sub>横屏控制中心（修 `rot=3` 串色）</sub></td>
+    <td align="center" width="50%"><img src="docs/assets/showcase/03_control_center.jpg" width="210" alt="竖屏控制中心"/><br/><sub>竖屏控制中心（Liquid Glass 模糊）</sub></td>
+  </tr>
+</table>
 
-反馈画面问题时，请附应用版本、屏幕方向、出现问题的操作和脱敏截图。再分发许可仍在核对，参见 [NativeMetal 许可](LICENSE) 和 [Mesa 许可说明](patches/Mesa-license.rst)。
+## 相对上游改了什么
 
-**English** · This repository contains selected Adreno 830 graphics changes for the RedMagic 10 Pro. See the [AI guide](AI_GUIDE.md) for offline checks with local NativeMetal and Mesa sources. No installable driver is included. Redistribution review is pending.
+从 `UniXNU/NativeMetal` `9ab2d5afa41a32601cbdb9a6d870a22409c403e9` 到 `613e34c8ad63e5735a767e51fcd8d2e9529e0f8f` 一共 83 个提交（详细记录在 [`CHANGELOG.md`](CHANGELOG.md)）：
+
+- **继承上游 Gen8 / A810 基础（40 个提交，`a3918f1..a238115`）**：`asteroids-a810` 早期路径、`air-to-nir` lowering、队列优先级和 `MTLBinaryArchive`。
+- **Adreno 830 改动（43 个提交，`c9dc6a2..613e34c`）**：
+  - 打开 Adreno 830（`0x44050001`）和 12 MiB GMEM，适配多 CCU PM4/GMEM 布局与 `RedwoodGPU` 传输，修 ASTC、`TILE6_3` D/S、arg encoder、YCbCr 和独立 `wait_fence` 连接。
+  - 加 `CACHED_COHERENT`、`SYSMEM` clear、合并 G1/G2/G3 单 WFI 屏障、硬件 LRZ、Gen8 HW-VSC / AppEx、UBWC4、`XR10` 格式和 7-bit `branchstack=127`（Liquid Glass 模糊）。
+  - 修横屏 `rot=3` 旋转 `IOSurface` 错绑逻辑缓冲区问题；加双平面 `420v`/`420f`/`x420`/`xf20` Compute 转换和 `16x17` LDS 转置；渲染中切 compute 强制 `STORE` 附件，解决相册视频角标白块。
+  - 合并上游 `PR #71–#75`，另摘取 `PR #80/#81/#84/#87/#88` 里 8 个文件的 Gen 无关修复。
+- **Mesa 改动（22 个文件）**：基于 `85fda3b36405bcaea8bffc64aa4f2651dc90770d`，覆盖 A830 设备参数、IR3 `preamble`/`waves32`/`ldga`/调度/RA/合并寄存器和 `meson.build`，见 [`patches/Mesa.patch`](patches/Mesa.patch)。
+- **着色器源**：[`rotate_surface.ll`](patches/shaders/rotate_surface.ll)、[`ycbcr8_to_rgba8.ll`](patches/shaders/ycbcr8_to_rgba8.ll)、[`ycbcr10_to_rgba16f.ll`](patches/shaders/ycbcr10_to_rgba16f.ll) 和 [`build_headers.py`](patches/shaders/build_headers.py)，可重生成 2 份头文件。
+- **Linux `arm64e` 构建脚本**：放在 [`tools/`](tools/)，含 Mesa cross 模板、`gen_syslibroot_stubs.py`、`arm64e-apple-ios-pauth.json` 和 `build_gpu_clean.sh`。
+
+## 实测数据
+
+| 场景 | 改前 | 改后 | 改了什么 |
+| --- | --- | --- | --- |
+| P0-2 锁屏上滑 | GPU 抢占均值 `1785–2016 us`，峰值 `5607–6209 us`，迟到 swap `17.9%` | 均值 `778–844 us`（`-58%`），峰值 `2491 us`（`-60%`），迟到 `4.1%–6.2%` | Ring-1 GMEM 瓦片上限 `262144 px` |
+| P0-3 Step 1 切最近任务 | `newTexIOS 1087.6 us/f`，`88.4 fps`，迟到 `17.4%–18.0%` | `97.1 us/f`（`-91.1%`），`110.2 fps`，迟到 `5.6%` | 已映射 `IOSurface` 免锁直读 + 收窄 LRU 绕过 |
+| P0-3 Step 2 GMEM v2 | `6.53 ms` / `3.57 ms`（v1 回退 `3.84 ms`） | `6.00 ms` / `3.32 ms`（66 pass 零误晋升） | `(1050 us, ttl=240, min_hits=2)` + draws/scissor 门槛 |
+| P2-8 横屏控制中心 | `sid=2` 相对 `rot=0` `mean_diff = 23.34` | `mean_diff = 0.46` | 采样旋转表面时绑物理视图并延迟刷回 |
+| 游戏大厅旋转 | `5.55–5.88 W`，SoC `71°C`，`122` dispatch/s | `4.33–4.62 W`（风扇关），`54.2°C`，`60/s` | 去掉多余 `isLoad:YES` + `16x17` LDS 转置 |
+
+`backboardd` 异步提交目前只开离屏表面（`offscreenEnabled=true, extSurfaceEnabled=false`），外部表面等补齐 `finishExternalUpdate` drain 后再开。
+
+## 目录结构
+
+| 路径 | 用途 |
+| --- | --- |
+| [`Sources/objc/NativeAdrenoMetalV2/`](Sources/objc/NativeAdrenoMetalV2/) | Metal V2 前端、异步策略、YCbCr 参数和宿主测试 |
+| [`Sources/cpp/pm4-a740/`](Sources/cpp/pm4-a740/) | A8XX/A740 PM4、GMEM/UBWC4、描述符和 2 个 Mesa 寄存器头 |
+| [`Sources/cpp/air-to-nir/`](Sources/cpp/air-to-nir/) | AIR → NIR → IR3 编译与缓存 |
+| [`Sources/rust/`](Sources/rust/) | `metal-plan` 调度、`backend-xnu-adreno` 传输、`native-metal-v2-ffi` |
+| [`Sources/schema/`](Sources/schema/) · [`Sources/manifests/`](Sources/manifests/) | 资源契约和 Mesa 版本清单 |
+| [`patches/`](patches/) | `NativeMetal.patch`（46 文件）、`Mesa.patch`（22 文件）、`inventory.json`、LLVM IR |
+| [`tools/`](tools/) | Linux `arm64e` 交叉编译包装脚本和 `build_gpu_clean.sh` |
+| [`tests/check_gpu.py`](tests/check_gpu.py) | 离线补丁重放、哈希校验和策略单测 |
+| [`LICENSES/`](LICENSES/) · [`NOTICE.md`](NOTICE.md) | `MIT`、`Arcturus.MIT`、`Mesa-notices.txt` 和来源声明 |
+| [`AI_GUIDE.md`](AI_GUIDE.md) · [`CHANGELOG.md`](CHANGELOG.md) | 排查指南和更新日志 |
+
+## 离线验证和交叉构建
+
+Linux 下准备 Python 3.11、Git、`llvm-as 17.0.6` 和带 ASan/UBSan 的 Clang++，把 `NM`、`MESA` 指到本地包含对应基线提交的上游仓库：
+
+```sh
+python3 -B tests/check_gpu.py "$NM" "$MESA"
+```
+
+正常会打印 `NativeMetal 46 files verified`、`Mesa 22 files verified`、`Shader headers verified` 和 `BB_ASYNC_POLICY_HOST_TESTS_OK`。报错怎么查见 [`AI_GUIDE.md`](AI_GUIDE.md)。
+
+[`tools/build_gpu_clean.sh`](tools/build_gpu_clean.sh) 和 [`tools/build_a830_ios_bundle.sh`](tools/build_a830_ios_bundle.sh) 是参数化的 Linux 构建入口，需要自己准备 Apple iPhoneOS SDK、Rust nightly + 自定义 `arm64e` 目标、Mesa 静态库和 `ldid`。干净构建出来的二进制尺寸（`15,891,024 B`）、符号（3955 导出 / 575 导入）和 9 项依赖（无 `PrivateFrameworks`）与真机在用版一致，但里面还有随机构建目录字符串，确定性哈希和真机等价性还没验收。
+
+## 上游和致谢
+
+核心代码来自 [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal)、[Mesa Turnip / Freedreno](https://gitlab.freedesktop.org/mesa/mesa)、[oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel)（Arcturus）和 [GIT-LINCC/nx789j-hakios-ios26](https://github.com/GIT-LINCC/nx789j-hakios-ios26)。
+
+<details>
+<summary>展开查看完整上游出处、基线提交和许可文件</summary>
+
+<br/>
+
+| 项目 / 作者 | 基线提交 / 引用 | 对应范围和许可 |
+| --- | --- | --- |
+| **[UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal)**（UniXNU contributors、`breezeczz`、`filipnavara` 等） | `9ab2d5afa41a32601cbdb9a6d870a22409c403e9`（含 `PR #71–#75`，另摘取 `#80/#81/#84/#87/#88`） | Metal V2、PM4/GMEM/UBWC4、AIR-to-NIR、Rust 调度。根许可 [`LICENSE`](LICENSE) / [`patches/NativeMetal.LICENSE`](patches/NativeMetal.LICENSE)（`BSD-2-Clause-Patent`）；`MetalSdk26Compat.h` 和 `build_ios_bundle.py` 标 [`LICENSES/MIT`](LICENSES/MIT)。 |
+| **[Mesa Turnip / Freedreno](https://gitlab.freedesktop.org/mesa/mesa)** | `85fda3b36405bcaea8bffc64aa4f2651dc90770d`（tree `b72ff1eb2138026ed6aba524770899faabf7d7c8`） | [`patches/Mesa.patch`](patches/Mesa.patch) 改了 22 个文件（21 个 `MIT`，`src/util/os_misc.c` 保留 VMware 原文），另有 2 个 A8xx XML 寄存器头。见 [`LICENSES/Mesa-notices.txt`](LICENSES/Mesa-notices.txt) 和 [`patches/Mesa-license.rst`](patches/Mesa-license.rst)。 |
+| **[oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel)**（Arcturus / HakiOS 作者） | 许可核对版本 `af2c28996adea7dabcc63fe323a8170e1e8b9dd3`（实际改编源版本待确认） | `air_to_nir.hpp`、`air_to_nir_cabi.h`、`ir3_pipeline.cpp`、`NativeAdrenoMetalV2.mm` 中的 Arcturus 改编部分，保留 [`LICENSES/Arcturus.MIT`](LICENSES/Arcturus.MIT)。 |
+| **[GIT-LINCC/nx789j-hakios-ios26](https://github.com/GIT-LINCC/nx789j-hakios-ios26)**（LINCC） | `v76`（`2399474bf91ca7bde0b535b628e609440dfd3cf6`） | 内核态 `RedwoodGPU` UAPI、`MiniIOSurface` 和设备端集成基线。 |
+| **[steelbrain/metal2vulkan](https://github.com/steelbrain/metal2vulkan)**、LLVM、Rust、`ldid` | `llvm-as 17.0.6` 等 | 着色器生态参考、IR 汇编、交叉编译和签名（用户自备）。 |
+
+逐文件来源和 SHA-256 见 [`SOURCES.json`](SOURCES.json)，版权汇总见 [`NOTICE.md`](NOTICE.md)。
+
+</details>

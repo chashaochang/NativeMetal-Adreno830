@@ -1,0 +1,50 @@
+# 更新日志（CHANGELOG）
+
+> 本文件记录 **NativeMetal · Adreno 830** 伴生仓相比上游基线的阶段演进、正确性修复、性能优化、Mesa 改动与构建工具补充。
+>
+> - **NativeMetal 上游基线**：[`UniXNU/NativeMetal`](https://github.com/UniXNU/NativeMetal) `9ab2d5afa41a32601cbdb9a6d870a22409c403e9`（目标 `613e34c8ad63e5735a767e51fcd8d2e9529e0f8f`，共 83 个提交）
+> - **Mesa 上游基线**：[`Mesa` Turnip / Freedreno](https://gitlab.freedesktop.org/mesa/mesa) `85fda3b36405bcaea8bffc64aa4f2651dc90770d`（22 个跟踪文件修改）
+> - **配套主仓**：[`chashaochang/nx789j-hackios`](https://github.com/chashaochang/nx789j-hackios)（基于 `GIT-LINCC/nx789j-hakios-ios26` `v76`）
+
+---
+
+## 一、上游 Gen8 / A810 基础继承（40 个提交，`a3918f1..a238115`）
+
+- 继承上游 `asteroids-a810` / Gen8 早期渲染路径：`SYSMEM` 回退、透明初始化、`air.[fast_]sincos` lowering、保守延迟槽与 scalar ALU / preamble 调试验证、队列 GPU 优先级透传、`MTLBinaryArchive` / `NMBA` 序列化及 `UniXNU` 启动日志计数器。
+- 保留 2 个 Freedreno XML 生成头文件（`a8xx_descriptors.xml.h`、`a8xx_enums.xml.h`）及其原始版权说明。
+
+## 二、Adreno 830 启用与多 CCU 带起（Stage 1B–4，`c9dc6a2..ab9aadb`）
+
+- 启用 Adreno 830（`0x44050001`）芯片 ID 与 `12 MiB` GMEM 常量。
+- 在 `air-to-nir` 解锁 A830 并适配多 CCU A8XX PM4/GMEM 布局。
+- 打通 Stage 3 `RedwoodGPU` 用户态传输与 `NativeAdrenoMetalV2` 渲染启动；绑定 `kRedwoodSurface` 并修复非 manifest `cpu_tag` 缓存清理。
+- Stage 4 单应用验证修复：ASTC、`TILE6_3` 深度/模板、`amp_id`、图形 VA 表、argument encoder 与 YCbCr 转换基础。
+
+## 三、同步、UBWC4 与 iOS 26 Liquid Glass（Stage 5C–6，`bba49af..979124d`）
+
+- **Stage 5C–5G**：支持 `CACHED_COHERENT`、`SUBMIT_MANIFEST_FLEX` 与 `backboardd` `RealtimeExecutor`；补齐 `ir3` A830 `preamble`/`waves32`/`ldga`、`FastSync`/`ubwc` quirk 与 `nm_perf_probe`；引入 Turnip 延迟 pass-end 同步、`SYSMEM` 通用 clear 与合并 G1/G2/G3 单 WFI 屏障。
+- **Stage 6 Wave 2–3**：异步只读 shadow 回收、硬件 LRZ、MRT/动态脏域追踪、`96M` 池、只读深度模板快跳与选择性上游同步；修复非对称 `MUTABLEEN` 并恢复安全 A830 UBWC 白名单。
+- **独立 fence 连接与 Apple3 / XR10**：将 `RedwoodGPU` fence 等待隔离至独立 `wait_connect`；允许 7-bit `branchstack` 至 `127`（修复 Apple3 Liquid Glass `fs_branchstack==64` 崩溃）；承载 GPU 持有 `XR10`（`550..577`）至 `RGBA16Float`；默认启用双平面 GPU YCbCr/XR10 路径并修复多平面 `IOSurface` root 复用。
+
+## 四、上游 PR 合并与 Phase C（`b317b87..fb09a22`）
+
+- 合并上游 `UniXNU/NativeMetal` `PR #71–#75`，同步 `wait_fence` 时钟至 `mach_continuous_time` 并修复 `RedwoodGPU` BO 泄漏。
+- **A830 Phase C**：落地 `PC-0` Gen8 HW-VSC / AppEx 与 `PC-1..4b` WFI / 异步 / CB / UBO / UBWC4。
+- 修复 A8XX B2T VA、`u8` buffer 描述符、计数器寄存器与 `PC-1` WAW/M2M 屏障（修复《金铲铲之战》等游戏文字异常）。
+- 精选摘取上游 `PR #80/#81/#84/#87/#88` 共 8 个文件的 Gen 无关修复：open pass 提交保护、`ResourceLeaseSet::recent` `16 -> 64` 槽快速缓存、CoreImage HDR 超长函数名（`>255 B`）、`-[NMV2Texture gpuHandle]` Tier-2 bindless 槽位。
+
+## 五、性能优化与渲染正确性修复（`7e4bca8..613e34c`）
+
+- **P0-2 锁屏上滑抢占修复（`2d58dee`）**：`pm4-a740(a830)` Ring-1 GMEM 瓦片面积上限 `262144 px`（`<=12` 条带），GPU 抢占均值 **`-58%`**（`1785–2016 -> 778–844 us`），峰值 **`-60%`**（`5607–6209 -> 2491 us`），迟到 swap `17.9% -> 4.1%–6.2%`。
+- **P0-3 Step 1 视频流应用 → 最近任务（`a93c846`）**：已映射 `IOSurface` 导入跳过冗余 `IOSurfaceLock` + 整块刷缓存，并将 `>=4 MiB` LRU 绕过收窄至 GPU 可写交换链。`newTexIOS` **`1087.6 -> 97.1 us/f`（`-91.1%`）**，`est_fps` **`88.4 -> 110.2 fps`**，迟到 swap **`17.4%–18.0% -> 5.6%`**。
+- **P0-3 Step 2 自适应 GMEM 晋升 v2（`c5d981e`）**：采用 `(1050 us, ttl=240, min_hits=2)` 双命中迟滞与 draws/scissor 面积门槛（`BIG DUMP 1` `6.53 -> 6.00 ms`，`BIG DUMP 2` `3.57 -> 3.32 ms`，零误晋升）。
+- **横屏控制中心与旋转表面（`7e4bca8`、`0c83352`、`61244bf`）**：增加横屏 Metal 目标 compute-rotated `IOSurface` twin；修复着色器采样 `rot=3` 旋转表面时错绑逻辑缓冲区（`mean_diff` **`23.34 -> 0.46`**）；消除冗余 `isLoad:YES` 并将 `rotate_surface` 升级为 `16x17` LDS 合并转置（配合主仓四档上限，游戏大厅功耗 `5.55–5.88 W -> 4.33–4.62 W`，SoC `71°C -> 54.2°C`）。
+- **GPU Compute YCbCr 与白块修复（`a74f093`、`613e34c`）**：新增双平面 `420v`/`420f`/`x420`/`xf20` 计算着色器路径；渲染中切 compute 时强制 `STORE` 活跃颜色/深度/模板附件，消除相册视频角标白块；为全局 `/tmp/nm_prof_trigger` 增加按 `mtime` 单次触发防护。
+- **`backboardd` 异步策略收紧（`b9fae6b`、`a99cc7f`）**：保留离屏异步提交（`offscreenEnabled=true, extSurfaceEnabled=false`），消除无 `finishExternalUpdate` drain 钩子时的 `SwapEnd` 闪屏竞态。
+
+## 六、Mesa 22 文件改动、构建工具与许可声明
+
+- [`patches/Mesa.patch`](patches/Mesa.patch)：覆盖 `meson.build`、`freedreno_dev_info.h`、`freedreno_devices.py`、18 个 `src/freedreno/ir3/*` 编译器文件及 `src/util/os_misc.c`。
+- [`patches/shaders/`](patches/shaders/)：收录 3 份 LLVM IR 着色器源与 `build_headers.py`，可通过 `llvm-as 17.0.6` 离线重生成 2 份内嵌头文件。
+- [`tools/`](tools/)：补入 Linux `arm64e` 交叉编译包装脚本、Mesa cross 模板、`gen_syslibroot_stubs.py`、`arm64e-apple-ios-pauth.json` 与 `build_gpu_clean.sh`（当前干净构建输出与开发机现役二进制同尺寸/符号/依赖，构建目录字符串差异与真机等价性仍待单独验收）。
+- [`NOTICE.md`](NOTICE.md) / [`LICENSES/`](LICENSES/)：补齐 `MIT`、`Arcturus.MIT` 与 22 个 Mesa 文件及 2 个 XML 生成头的 `Mesa-notices.txt` 版权归属材料。

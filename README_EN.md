@@ -1,0 +1,96 @@
+# NativeMetal · Adreno 830
+
+Companion GPU repo for [chashaochang/nx789j-hackios](https://github.com/chashaochang/nx789j-hackios), holding the Metal V2 patches, Mesa IR3 changes, and Linux `arm64e` cross-build scripts for RedMagic 10 Pro (`NX789J` / SM8750 / Adreno 830) on iOS 26.6.2.
+
+[中文](README.md) · [Screenshots](#screenshots) · [Changes From Upstream](#changes-from-upstream) · [Benchmarks](#benchmarks) · [Changelog](CHANGELOG.md) · [Layout](#repository-layout) · [Verification](#verification--cross-build) · [Upstream & Credits](#upstream--credits) · [AI Guide](AI_GUIDE.md) · [Notice](NOTICE.md)
+
+Built on [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal) (`9ab2d5a`) and [Mesa Turnip / Freedreno](https://gitlab.freedesktop.org/mesa/mesa) (`85fda3b`). Includes patches for 46 NativeMetal files, 22 Mesa diffs, 3 LLVM IR shaders, Linux cross-build scripts, and an offline verification runner. No Apple SDK, Mesa static libs, Rust toolchain, prebuilt driver, or `ldid` is included.
+
+## Screenshots
+
+4 captures reused from the main repo (~259 KB total) showing overlay compositing, 120 FPS gameplay, and landscape/portrait Control Center:
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/assets/showcase/08_gamespace_hud.jpg" width="420" alt="Game Space HUD"/><br/><sub>Dual-wing Game Space overlay</sub></td>
+    <td align="center" width="50%"><img src="docs/assets/showcase/09_gaming_120fps.jpg" width="420" alt="120 FPS gameplay"/><br/><sub>120 FPS gameplay (<code>FPS 120 / 10ms</code>)</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="docs/assets/showcase/18_cc_landscape.jpg" width="420" alt="Landscape CC"/><br/><sub>Landscape CC (<code>rot=3</code> bleed fixed)</sub></td>
+    <td align="center" width="50%"><img src="docs/assets/showcase/03_control_center.jpg" width="210" alt="Portrait CC"/><br/><sub>Portrait CC (Liquid Glass blur)</sub></td>
+  </tr>
+</table>
+
+## Changes From Upstream
+
+83 commits from `UniXNU/NativeMetal` `9ab2d5afa41a32601cbdb9a6d870a22409c403e9` to `613e34c8ad63e5735a767e51fcd8d2e9529e0f8f` (details in [`CHANGELOG.md`](CHANGELOG.md)):
+
+- **Inherited Gen8 / A810 base (40 commits, `a3918f1..a238115`)**: `asteroids-a810` bring-up, `air-to-nir` lowering, queue priority plumbing, and `MTLBinaryArchive`.
+- **Adreno 830 changes (43 commits, `c9dc6a2..613e34c`)**:
+  - Enabled Adreno 830 (`0x44050001`) with 12 MiB GMEM, multi-CCU PM4/GMEM layout, `RedwoodGPU` transport, ASTC / `TILE6_3` D/S / arg encoder / YCbCr fixes, and dedicated `wait_fence` connections.
+  - Added `CACHED_COHERENT`, `SYSMEM` generic clears, coalesced G1/G2/G3 single-WFI barriers, hardware LRZ, Gen8 HW-VSC / AppEx, UBWC4, `XR10` formats, and 7-bit `branchstack=127` (Liquid Glass).
+  - Fixed rotated `IOSurface` (`rot=3`) shader reads binding the logical buffer; added bi-planar `420v`/`420f`/`x420`/`xf20` compute YCbCr and `16x17` LDS transpose; forced attachment `STORE` on mid-pass compute splits (fixes Photos video badge white blocks).
+  - Merged upstream `PR #71–#75` and cherry-picked Gen-agnostic fixes from `PR #80/#81/#84/#87/#88` (8 files).
+- **Mesa overlay (22 files)**: on `85fda3b36405bcaea8bffc64aa4f2651dc90770d`, covering A830 device info, IR3 `preamble`/`waves32`/`ldga`/scheduler/RA/merge-regs, and `meson.build` — see [`patches/Mesa.patch`](patches/Mesa.patch).
+- **Shaders**: [`rotate_surface.ll`](patches/shaders/rotate_surface.ll), [`ycbcr8_to_rgba8.ll`](patches/shaders/ycbcr8_to_rgba8.ll), [`ycbcr10_to_rgba16f.ll`](patches/shaders/ycbcr10_to_rgba16f.ll), and [`build_headers.py`](patches/shaders/build_headers.py) regenerating 2 headers.
+- **Linux `arm64e` scripts**: under [`tools/`](tools/), including the Mesa cross template, `gen_syslibroot_stubs.py`, `arm64e-apple-ios-pauth.json`, and `build_gpu_clean.sh`.
+
+## Benchmarks
+
+| Case | Before | After | Change |
+| --- | --- | --- | --- |
+| P0-2 Lock-screen swipe | Avg `1785–2016 us`, peak `5607–6209 us`, late `17.9%` | Avg `778–844 us` (`-58%`), peak `2491 us` (`-60%`), late `4.1%–6.2%` | Ring-1 GMEM tile cap `262144 px` |
+| P0-3 Step 1 App Switcher | `newTexIOS 1087.6 us/f`, `88.4 fps`, late `17.4%–18.0%` | `97.1 us/f` (`-91.1%`), `110.2 fps`, late `5.6%` | Lock-free mapped `IOSurface` import + narrower LRU bypass |
+| P0-3 Step 2 GMEM v2 | `6.53 ms` / `3.57 ms` (v1 regressed to `3.84 ms`) | `6.00 ms` / `3.32 ms` (0 false promotions / 66 passes) | `(1050 us, ttl=240, min_hits=2)` + draws/scissor gates |
+| P2-8 Landscape CC | `sid=2` vs `rot=0` `mean_diff = 23.34` | `mean_diff = 0.46` | Bind physical view & lazy-flush on rotated shader reads |
+| Lobby rotation power | `5.55–5.88 W`, SoC `71°C`, `122` dispatch/s | `4.33–4.62 W` (fan off), `54.2°C`, `60/s` | Drop redundant `isLoad:YES` + `16x17` LDS transpose |
+
+`backboardd` async commit stays offscreen-only (`offscreenEnabled=true, extSurfaceEnabled=false`) until a `finishExternalUpdate` drain hook is added.
+
+## Repository Layout
+
+| Path | Purpose |
+| --- | --- |
+| [`Sources/objc/NativeAdrenoMetalV2/`](Sources/objc/NativeAdrenoMetalV2/) | Metal V2 frontend, async policy, YCbCr params, host tests |
+| [`Sources/cpp/pm4-a740/`](Sources/cpp/pm4-a740/) | A8XX/A740 PM4, GMEM/UBWC4, descriptors, 2 Mesa register headers |
+| [`Sources/cpp/air-to-nir/`](Sources/cpp/air-to-nir/) | AIR → NIR → IR3 compile & cache pipeline |
+| [`Sources/rust/`](Sources/rust/) | `metal-plan` scheduler, `backend-xnu-adreno` transport, `native-metal-v2-ffi` |
+| [`Sources/schema/`](Sources/schema/) · [`Sources/manifests/`](Sources/manifests/) | Resource contract & Mesa pin manifest |
+| [`patches/`](patches/) | `NativeMetal.patch` (46 files), `Mesa.patch` (22 files), `inventory.json`, LLVM IR |
+| [`tools/`](tools/) | Linux `arm64e` cross-build wrappers and `build_gpu_clean.sh` |
+| [`tests/check_gpu.py`](tests/check_gpu.py) | Offline patch replay, SHA-256 checks & policy tests |
+| [`LICENSES/`](LICENSES/) · [`NOTICE.md`](NOTICE.md) | `MIT`, `Arcturus.MIT`, `Mesa-notices.txt`, source notices |
+| [`AI_GUIDE.md`](AI_GUIDE.md) · [`CHANGELOG.md`](CHANGELOG.md) | Troubleshooting guide & changelog |
+
+## Verification & Cross-Build
+
+On Linux (Python 3.11, Git, `llvm-as 17.0.6`, Clang++ with ASan/UBSan), point `NM` and `MESA` to local upstream repos containing the pinned commits:
+
+```sh
+python3 -B tests/check_gpu.py "$NM" "$MESA"
+```
+
+Expected output: `NativeMetal 46 files verified`, `Mesa 22 files verified`, `Shader headers verified`, `BB_ASYNC_POLICY_HOST_TESTS_OK`. See [`AI_GUIDE.md`](AI_GUIDE.md) for troubleshooting.
+
+[`tools/build_gpu_clean.sh`](tools/build_gpu_clean.sh) and [`tools/build_a830_ios_bundle.sh`](tools/build_a830_ios_bundle.sh) expect you to supply Apple iPhoneOS SDK, Rust nightly + custom `arm64e` target, Mesa static libs, and `ldid`. Clean builds match the active local binary in size (`15,891,024 B`), symbols (3955 exports / 575 imports), and 9 dependencies (0 `PrivateFrameworks`), though build-dir strings still differ — deterministic hashing and live parity aren't verified yet.
+
+## Upstream & Credits
+
+Built on [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal), [Mesa Turnip / Freedreno](https://gitlab.freedesktop.org/mesa/mesa), [oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel) (Arcturus), and [GIT-LINCC/nx789j-hakios-ios26](https://github.com/GIT-LINCC/nx789j-hakios-ios26).
+
+<details>
+<summary>Show full upstream commits and license details</summary>
+
+<br/>
+
+| Project / Author | Baseline / Ref | Scope & License |
+| --- | --- | --- |
+| **[UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal)** (UniXNU contributors, `breezeczz`, `filipnavara`, et al.) | `9ab2d5afa41a32601cbdb9a6d870a22409c403e9` (incl. `PR #71–#75`, cherry-picked `#80/#81/#84/#87/#88`) | Metal V2, PM4/GMEM/UBWC4, AIR-to-NIR, Rust scheduler. Root [`LICENSE`](LICENSE) / [`patches/NativeMetal.LICENSE`](patches/NativeMetal.LICENSE) (`BSD-2-Clause-Patent`); `MetalSdk26Compat.h` & `build_ios_bundle.py` marked [`LICENSES/MIT`](LICENSES/MIT). |
+| **[Mesa Turnip / Freedreno](https://gitlab.freedesktop.org/mesa/mesa)** | `85fda3b36405bcaea8bffc64aa4f2651dc90770d` (tree `b72ff1eb2138026ed6aba524770899faabf7d7c8`) | [`patches/Mesa.patch`](patches/Mesa.patch) covers 22 files (21 `MIT`, `src/util/os_misc.c` retains VMware text), plus 2 A8xx XML register headers. See [`LICENSES/Mesa-notices.txt`](LICENSES/Mesa-notices.txt) and [`patches/Mesa-license.rst`](patches/Mesa-license.rst). |
+| **[oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel)** (Arcturus / HakiOS authors) | Checked at `af2c28996adea7dabcc63fe323a8170e1e8b9dd3` (exact source revision pending confirmation) | Arcturus code in `air_to_nir.hpp`, `air_to_nir_cabi.h`, `ir3_pipeline.cpp`, `NativeAdrenoMetalV2.mm`; retains [`LICENSES/Arcturus.MIT`](LICENSES/Arcturus.MIT). |
+| **[GIT-LINCC/nx789j-hakios-ios26](https://github.com/GIT-LINCC/nx789j-hakios-ios26)** (LINCC) | `v76` (`2399474bf91ca7bde0b535b628e609440dfd3cf6`) | Kernel `RedwoodGPU` UAPI, `MiniIOSurface`, device integration base. |
+| **[steelbrain/metal2vulkan](https://github.com/steelbrain/metal2vulkan)**, LLVM, Rust, `ldid` | `llvm-as 17.0.6`, etc. | Shader references, IR assembly, cross-compile & signing (user-supplied). |
+
+Per-file provenance & SHA-256: [`SOURCES.json`](SOURCES.json) and [`NOTICE.md`](NOTICE.md).
+
+</details>

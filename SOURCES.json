@@ -5,6 +5,10 @@
       "sha256": "d2fa23ede1441dc145e78b6b5dae98eb42f0b02db8c52bb5bb32e32609f1a4f9",
       "source": "split/GPU_AI_GUIDE.md"
     },
+    "CHANGELOG.md": {
+      "sha256": "4aab0a13e07b6a0ecb2bed0b3c26431e6bd69607288661a466fd0a2564815694",
+      "source": "split/gpu_docs/CHANGELOG.md"
+    },
     "LICENSE": {
       "sha256": "5b1d3d911103cb0f41641ec0964c5ac1f7e229f57aa072b6ac38bae913a1307b",
       "source": "NativeMetal@613e34c8ad63e5735a767e51fcd8d2e9529e0f8f/LICENSE",
@@ -32,9 +36,13 @@
       "source": "split/rights/gpu/NOTICE.md"
     },
     "README.md": {
-      "before_edit_sha256": "ad3e6b75f6c1cd415108c11a2322fb3ed966e2b1c2d4f9aeccfc8d87be895eee",
-      "sha256": "3d2b3f0cbd8d34e3bd2ee489766eba51ed0773a912248c819f1422b41c820c91",
-      "source": "split/GPU.md"
+      "before_edit_sha256": "3d2b3f0cbd8d34e3bd2ee489766eba51ed0773a912248c819f1422b41c820c91",
+      "sha256": "151c3c70994671d5e175809d80f4f66fe1430b10200fd7d1e1db6ba5056be941",
+      "source": "split/gpu_docs/README.md"
+    },
+    "README_EN.md": {
+      "sha256": "bbe9d2e79e0d8acbb4df97fc24c8f0dcf44c05e66dd4d9c696ee73a85a902b52",
+      "source": "split/gpu_docs/README_EN.md"
     },
     "Sources/cpp/air-to-nir/include/air_to_nir/air_cache_cabi.h": {
       "sha256": "9d859346e5f7c8bb0758200c670f20044689d175068bcc473dedb90027eaa214",
@@ -334,6 +342,22 @@
       "spdx_mentions": [
         "BSD-2-Clause-Patent"
       ]
+    },
+    "docs/assets/showcase/03_control_center.jpg": {
+      "sha256": "36266fae98959f43d441f1a05701fbda5fdcf5f1dcfbd861ef9ba515a5a77656",
+      "source": "development/docs/assets/showcase/03_control_center.jpg"
+    },
+    "docs/assets/showcase/08_gamespace_hud.jpg": {
+      "sha256": "eb69bb363642cbf124f4e2d5a3c6b94f1948009a1058ca42ad113729bfcd84ef",
+      "source": "development/docs/assets/showcase/08_gamespace_hud.jpg"
+    },
+    "docs/assets/showcase/09_gaming_120fps.jpg": {
+      "sha256": "630ea2e3b3c8430c8a7dc404f92522088124a1f842019401e910805eb6ff349f",
+      "source": "development/docs/assets/showcase/09_gaming_120fps.jpg"
+    },
+    "docs/assets/showcase/18_cc_landscape.jpg": {
+      "sha256": "b3da2482f5a330663fa925f3d5d75d35e86e48f993b5064318413c53837e1b07",
+      "source": "development/docs/assets/showcase/18_cc_landscape.jpg"
     },
     "patches/Mesa-license.rst": {
       "sha256": "0d1a0472ecc81830e75c20d59b0ea02841e3db21255e0ebad97ab682c54d6615",
