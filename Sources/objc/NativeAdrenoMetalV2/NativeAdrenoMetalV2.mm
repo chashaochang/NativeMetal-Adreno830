@@ -541,11 +541,26 @@ static NSString *nm_v2_pick_writable_cache_dir(NSString *subName,
                                                       length:strlen(darwinCacheBuf)];
     }
 
+    NSCharacterSet *badIdChars = [NSCharacterSet characterSetWithCharactersInString:@"/ \t\r\n\v\f"];
     NSString *bundleId = [NSBundle mainBundle].bundleIdentifier;
     if (bundleId.length > 0 &&
-        ([bundleId containsString:@"/"] || [bundleId isEqualToString:@"."] || [bundleId isEqualToString:@".."])) {
+        ([bundleId rangeOfCharacterFromSet:badIdChars].location != NSNotFound ||
+         [bundleId isEqualToString:@"."] || [bundleId isEqualToString:@".."])) {
         bundleId = nil;
     }
+#if !TARGET_OS_OSX
+    if (bundleId.length == 0) {
+        const char *prog = getprogname();
+        if (prog && prog[0] != '\0') {
+            NSString *progStr = [NSString stringWithUTF8String:prog];
+            if (progStr.length > 0 &&
+                [progStr rangeOfCharacterFromSet:badIdChars].location == NSNotFound &&
+                ![progStr isEqualToString:@"."] && ![progStr isEqualToString:@".."]) {
+                bundleId = [NSString stringWithFormat:@"com.apple.%@", progStr];
+            }
+        }
+    }
+#endif
 
     auto tryDir = ^BOOL(NSString *dir, const char *probePrefix, BOOL isMetalNaming) {
         if (!dir || dir.length == 0) return NO;
@@ -583,27 +598,41 @@ static NSString *nm_v2_pick_writable_cache_dir(NSString *subName,
     }
 
 #if !TARGET_OS_OSX
-    // On iOS, prefer bundle-scoped Metal shader cache and process-private NSTemporaryDirectory()
-    // before top-level DARWIN_USER_CACHE_DIR or ~/Library/Caches to avoid Seatbelt denials in
-    // containerized/system apps (e.g. Camera, widgets) whose HOME is /var/mobile.
+    // On iOS, prefer bundle-scoped Metal shader cache (both com.apple.metal and com.apple.metalfe,
+    // matching Seatbelt grants for apps and daemons) and process-private NSTemporaryDirectory()
+    // before top-level DARWIN_USER_CACHE_DIR or ~/Library/Caches.
     if (darwinCache.length > 0 && metalSandboxPrefix && metalSandboxPrefix[0] != '\0') {
         if (bundleId.length > 0) {
             NSString *bundleMetal = [[[darwinCache stringByAppendingPathComponent:bundleId]
                                       stringByAppendingPathComponent:@"com.apple.metal"]
                                      stringByAppendingPathComponent:subName];
             if (tryDir(bundleMetal, metalSandboxPrefix, YES)) return bundleMetal;
+            NSString *bundleMetalFe = [[[darwinCache stringByAppendingPathComponent:bundleId]
+                                        stringByAppendingPathComponent:@"com.apple.metalfe"]
+                                       stringByAppendingPathComponent:subName];
+            if (tryDir(bundleMetalFe, metalSandboxPrefix, YES)) return bundleMetalFe;
         }
         NSString *rootMetal = [[darwinCache stringByAppendingPathComponent:@"com.apple.metal"]
                                stringByAppendingPathComponent:subName];
         if (tryDir(rootMetal, metalSandboxPrefix, YES)) return rootMetal;
+        NSString *rootMetalFe = [[darwinCache stringByAppendingPathComponent:@"com.apple.metalfe"]
+                                 stringByAppendingPathComponent:subName];
+        if (tryDir(rootMetalFe, metalSandboxPrefix, YES)) return rootMetalFe;
     }
     NSString *iosTmp = NSTemporaryDirectory();
     if (iosTmp.length > 0) {
-        NSString *dir = [iosTmp stringByAppendingPathComponent:subName];
+        NSString *normTmp = [iosTmp stringByStandardizingPath];
+        const BOOL isSharedVarTmp =
+            [normTmp isEqualToString:@"/var/tmp"] ||
+            [normTmp isEqualToString:@"/private/var/tmp"];
+        NSString *tmpSubName = isSharedVarTmp
+            ? [NSString stringWithFormat:@"%@-%u", subName, (unsigned)geteuid()]
+            : subName;
+        NSString *dir = [iosTmp stringByAppendingPathComponent:tmpSubName];
         if (tryDir(dir, nullptr, NO)) return dir;
         if (allowTempItemsFallback) {
             NSString *tiDir = [[iosTmp stringByAppendingPathComponent:@"TemporaryItems"]
-                               stringByAppendingPathComponent:subName];
+                               stringByAppendingPathComponent:tmpSubName];
             if (tryDir(tiDir, nullptr, NO)) return tiDir;
         }
     }
@@ -613,7 +642,7 @@ static NSString *nm_v2_pick_writable_cache_dir(NSString *subName,
         if (tryDir(topDir, nullptr, NO)) return topDir;
     }
     if (geteuid() == 0) {
-        NSString *varTmp = [NSString stringWithFormat:@"/var/tmp/%@-%u", subName, (unsigned)getuid()];
+        NSString *varTmp = [NSString stringWithFormat:@"/var/tmp/%@-%u", subName, (unsigned)geteuid()];
         if (tryDir(varTmp, nullptr, NO)) return varTmp;
     }
 #else
@@ -657,7 +686,7 @@ static NSString *nm_v2_pick_writable_cache_dir(NSString *subName,
             if (tryDir(tiDir, nullptr, NO)) return tiDir;
         }
     }
-    NSString *varTmp = [NSString stringWithFormat:@"/var/tmp/%@-%u", subName, (unsigned)getuid()];
+    NSString *varTmp = [NSString stringWithFormat:@"/var/tmp/%@-%u", subName, (unsigned)geteuid()];
     if (tryDir(varTmp, nullptr, NO)) return varTmp;
 #endif
 
@@ -35165,6 +35194,22 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
             NMV2ComputePipelineState *spec =
                 [origPipe _specializedPipelineForThreadsPerThreadgroup:threadsPerThreadgroup];
             activePipe = spec ? spec : origPipe;
+        }
+    }
+    // Specialization can change occupancy. Check the actual pipeline before
+    // encoding a direct, non-uniform or indirect dispatch that could deadlock.
+    if ((activePipe->_reflectFlags & NM_AIR_REFL_CS_HAS_BARRIER) != 0u) {
+        const NSUInteger limit = activePipe.maxTotalThreadsPerThreadgroup;
+        const MTLSize t = threadsPerThreadgroup;
+        if (t.width > limit || t.height > limit || t.depth > limit ||
+            t.width * t.height * t.depth > limit) {
+            NMV2_LOCK(_cmdBuf) {
+                if (!_cmdBuf->_error) {
+                    _cmdBuf->_error = nm_make_error(NM_V2_ERR_INVALID_ARG,
+                        @"Threadgroup exceeds the compute pipeline's barrier residency limit");
+                }
+            }
+            return;
         }
     }
     if (activePipe != _pipeline) {

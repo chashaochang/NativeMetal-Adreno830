@@ -8,9 +8,18 @@
 
 [chashaochang/nx789j-hackios](https://github.com/chashaochang/nx789j-hackios) 的图形伴生仓，收录红魔 10 Pro（`NX789J` / SM8750 / Adreno 830）在 iOS 26.6.2 上的 Metal V2 补丁、Mesa IR3 改动和 Linux `arm64e` 交叉编译脚本。
 
-[English](README_EN.md) · [实机截图](#实机截图) · [相对上游改了什么](#相对上游改了什么) · [实测数据](#实测数据) · [更新日志](CHANGELOG.md) · [目录结构](#目录结构) · [离线验证](#离线验证和交叉构建) · [上游和致谢](#上游和致谢) · [AI 指南](AI_GUIDE.md) · [许可说明](NOTICE.md)
+[English](README_EN.md) · [更新说明](#更新说明) · [实机截图](#实机截图) · [相对上游改了什么](#相对上游改了什么) · [实测数据](#实测数据) · [更新日志](CHANGELOG.md) · [目录结构](#目录结构) · [离线验证](#离线验证和交叉构建) · [上游和致谢](#上游和致谢) · [AI 指南](AI_GUIDE.md) · [许可说明](NOTICE.md)
 
 基于 [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal)（`9ab2d5a`）和 [Mesa Freedreno / IR3](https://gitlab.freedesktop.org/mesa/mesa)（`85fda3b`）。`NativeMetal V2` 直接走 `Metal -> AIR -> NIR/IR3 -> Adreno PM4` 原生硬件命令提交，不经过 Vulkan 或 Turnip 运行时。测试机为 256 GB / 12 GiB 红魔 10 Pro（Slot B 为第三方 Android 17 HyperOS 底包，非红魔官方系统）。仓里包含 48 个 NativeMetal 改动文件的补丁、22 个 Mesa 文件差异、3 份 LLVM IR 着色器源、Linux 交叉构建工具和离线校验脚本；不包含 Apple SDK、Mesa 静态库、Rust 工具链、预编译驱动或 `ldid`。
+
+## 更新说明
+
+- **2026-12-25（Wave 4 `bad4c04` — 暂未真机验证）**：合入上游 PR `#128`（iOS 按 euid 隔离 `/var/tmp` 着色器缓存与 `com.apple.metalfe` 命名）、`#121` Parts 2–3（IR3 循环强度削减标量通道 0 累乘、`mark_nonuniform_bindless_accesses` `nir_progress`）与 `#122`（计算 workgroup barrier 驻留可行性检查去 `exit(1)` 与派发保护），着色器缓存修订升至 `v40`。已完成离线编译、签名与 `0 PrivateFrameworks` 审计，暂未真机验证。
+- **2026-12-25（Waves 1–3 `b0e5dfa` — 已真机验证）**：合入 PR `#114/#115/#96/#95/#100/#84/#92/#97/#108/#78`，并发编译去上限、单飞合并、`lto = "fat"`、`batch_builder` L1、空颜色附件丢弃、计算 SIMD32 与 IR3 优化（《王者荣耀》10 多分钟掉电约 `10% -> 7%`）。
+- **2026-12-24（文档与合规整理）**：补充实机渲染截图、徽章、完整上游基线和许可文件（`MIT` / `Arcturus.MIT` / `Mesa-notices.txt`），修正原生 `Metal -> AIR -> NIR/IR3 -> PM4` 架构说明。
+- **2026-12-23（首次公开发布 + Linux 交叉构建脚本）**：导出相对 `UniXNU/NativeMetal` `9ab2d5a`（48 文件）和 `Mesa` `85fda3b`（22 文件）的 Adreno 830 补丁集、3 份 LLVM IR 着色器源、`tests/check_gpu.py` 和 Linux `arm64e` 构建工具。
+
+完整技术记录见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ## 实机截图
 
@@ -29,14 +38,14 @@
 
 ## 相对上游改了什么
 
-从 `UniXNU/NativeMetal` `9ab2d5afa41a32601cbdb9a6d870a22409c403e9` 到 `b0e5dfa` 一共 86 个提交（详细记录在 [`CHANGELOG.md`](CHANGELOG.md)）：
+从 `UniXNU/NativeMetal` `9ab2d5afa41a32601cbdb9a6d870a22409c403e9` 到 `bad4c04` 一共 87 个提交（详细记录在 [`CHANGELOG.md`](CHANGELOG.md)）：
 
 - **继承上游 Gen8 / A810 基础（40 个提交，`a3918f1..a238115`）**：`asteroids-a810` 早期路径、`air-to-nir` lowering、队列优先级和 `MTLBinaryArchive`。
-- **Adreno 830 改动（46 个提交，`c9dc6a2..b0e5dfa`）**：
+- **Adreno 830 改动（47 个提交，`c9dc6a2..bad4c04`）**：
   - 打开 Adreno 830（`0x44050001`）和 12 MiB GMEM，适配多 CCU PM4/GMEM 布局与 `RedwoodGPU` 传输，修 ASTC、`TILE6_3` D/S、arg encoder、YCbCr 和独立 `wait_fence` 连接。
   - 加 `CACHED_COHERENT`、`SYSMEM` clear、合并 G1/G2/G3 单 WFI 屏障、硬件 LRZ、Gen8 HW-VSC / AppEx、UBWC4、`XR10` 格式和 7-bit `branchstack=127`（Liquid Glass 模糊）。
   - 修横屏 `rot=3` 旋转 `IOSurface` 错绑逻辑缓冲区问题；加双平面 `420v`/`420f`/`x420`/`xf20` Compute 转换和 `16x17` LDS 转置；渲染中切 compute 强制 `STORE` 附件，解决相册视频角标白块。
-  - 合并上游 `PR #71–#75`，摘取 `PR #80/#81/#84/#87/#88` 通用修复，并完成三波上游性能优化（**Wave 1 `57963b1`**：`#114/#115/#96/#95` 并发编译去上限、单飞合并、跳过 `F_FULLFSYNC`、Rust `lto = "fat"`、单采样跳过 MSAA 预清；**Wave 2 `dddb726`**：`#100/#84/#92/#97` `batch_builder` 256 槽缓存、`ib_writer` 内联、空颜色附件丢弃、逐 draw 免清零；**Wave 3 `b0e5dfa`**：`#108/#78/#84` 计算内核虚拟 32 通道 SIMD-group 与物理波宽修正、IR3 `idiv_const`/LSR/4x 展开/`imul24`/SFU 下沉/零溢出回滚、`2500` 指令超大着色器保护，着色器缓存升至 `v116`/`v39`）。
+  - 合并上游 `PR #71–#75`，摘取 `PR #80/#81/#84/#87/#88` 通用修复，并完成四波上游合并（**Wave 1 `57963b1`**：`#114/#115/#96/#95` 并发编译去上限、单飞合并、跳过 `F_FULLFSYNC`、Rust `lto = "fat"`、单采样跳过 MSAA 预清；**Wave 2 `dddb726`**：`#100/#84/#92/#97` `batch_builder` 256 槽缓存、`ib_writer` 内联、空颜色附件丢弃、逐 draw 免清零；**Wave 3 `b0e5dfa`**：`#108/#78/#84` 计算内核虚拟 32 通道 SIMD-group 与物理波宽修正、IR3 `idiv_const`/LSR/4x 展开/`imul24`/SFU 下沉/零溢出回滚、`2500` 指令超大着色器保护，着色器缓存升至 `v116`/`v39`；**Wave 4 `bad4c04` [暂未真机验证]**：`#121` Parts 2–3、`#122`、`#128` iOS 缓存路径按 euid 隔离与 barrier 驻留检查去 `exit(1)`，缓存修订升至 `v40`）。
 - **Mesa 改动（22 个文件）**：基于 `85fda3b36405bcaea8bffc64aa4f2651dc90770d`，覆盖 A830 设备参数、IR3 `preamble`/`waves32`/`ldga`/调度/RA/合并寄存器和 `meson.build`，见 [`patches/Mesa.patch`](patches/Mesa.patch)。
 - **着色器源**：[`rotate_surface.ll`](patches/shaders/rotate_surface.ll)、[`ycbcr8_to_rgba8.ll`](patches/shaders/ycbcr8_to_rgba8.ll)、[`ycbcr10_to_rgba16f.ll`](patches/shaders/ycbcr10_to_rgba16f.ll) 和 [`build_headers.py`](patches/shaders/build_headers.py)，可重生成 2 份头文件。
 - **Linux `arm64e` 构建脚本**：放在 [`tools/`](tools/)，含 Mesa cross 模板、`gen_syslibroot_stubs.py`、`arm64e-apple-ios-pauth.json` 和 `build_gpu_clean.sh`。
@@ -92,7 +101,7 @@ python3 -B tests/check_gpu.py "$NM" "$MESA"
 
 | 项目 / 作者 | 基线提交 / 引用 | 对应范围和许可 |
 | --- | --- | --- |
-| **[UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal)**（UniXNU contributors、`breezeczz`、`filipnavara` 等） | `9ab2d5afa41a32601cbdb9a6d870a22409c403e9`（含 `PR #71–#75`，另摘取 `#78/#80/#81/#84/#87/#88/#92/#95/#96/#97/#100/#108/#114/#115`） | Metal V2、PM4/GMEM/UBWC4、AIR-to-NIR、Rust 调度。根许可 [`LICENSE`](LICENSE) / [`patches/NativeMetal.LICENSE`](patches/NativeMetal.LICENSE)（`BSD-2-Clause-Patent`）；`MetalSdk26Compat.h` 和 `build_ios_bundle.py` 标 [`LICENSES/MIT`](LICENSES/MIT)。 |
+| **[UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal)**（UniXNU contributors、`breezeczz`、`filipnavara` 等） | `9ab2d5afa41a32601cbdb9a6d870a22409c403e9`（含 `PR #71–#75`，另摘取 `#78/#80/#81/#84/#87/#88/#92/#95/#96/#97/#100/#108/#114/#115/#121/#122/#128`） | Metal V2、PM4/GMEM/UBWC4、AIR-to-NIR、Rust 调度。根许可 [`LICENSE`](LICENSE) / [`patches/NativeMetal.LICENSE`](patches/NativeMetal.LICENSE)（`BSD-2-Clause-Patent`）；`MetalSdk26Compat.h` 和 `build_ios_bundle.py` 标 [`LICENSES/MIT`](LICENSES/MIT)。 |
 | **[Mesa Freedreno / IR3](https://gitlab.freedesktop.org/mesa/mesa)** | `85fda3b36405bcaea8bffc64aa4f2651dc90770d`（tree `b72ff1eb2138026ed6aba524770899faabf7d7c8`） | [`patches/Mesa.patch`](patches/Mesa.patch) 改了 22 个文件（21 个 `MIT`，`src/util/os_misc.c` 保留 VMware 原文），另有 2 个 A8xx XML 寄存器头。见 [`LICENSES/Mesa-notices.txt`](LICENSES/Mesa-notices.txt) 和 [`patches/Mesa-license.rst`](patches/Mesa-license.rst)。 |
 | **[oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel)**（Arcturus / HakiOS 作者） | 许可核对版本 `af2c28996adea7dabcc63fe323a8170e1e8b9dd3`（实际改编源版本待确认） | `air_to_nir.hpp`、`air_to_nir_cabi.h`、`ir3_pipeline.cpp`、`NativeAdrenoMetalV2.mm` 中的 Arcturus 改编部分，保留 [`LICENSES/Arcturus.MIT`](LICENSES/Arcturus.MIT)。 |
 | **[GIT-LINCC/nx789j-hakios-ios26](https://github.com/GIT-LINCC/nx789j-hakios-ios26)**（LINCC） | `v76`（`2399474bf91ca7bde0b535b628e609440dfd3cf6`） | 内核态 `RedwoodGPU` UAPI、`MiniIOSurface` 和设备端集成基线。 |

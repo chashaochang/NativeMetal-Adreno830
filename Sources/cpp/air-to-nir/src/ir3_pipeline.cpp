@@ -3116,9 +3116,12 @@ bool opt_loop_strength_reduction(nir_shader *nir) {
                     } else {
                         if (new_phi_count >= 2u) continue;
                         b.cursor = nir_after_block_before_jump(pre_blk);
-                        nir_def *base = c.off_def ? nir_iadd(&b, c.init_def, c.off_def) : c.init_def;
-                        nir_def *acc_init = nir_imul(&b, base, c.stride_def);
-                        nir_def *acc_step = nir_imul(&b, c.step_def, c.stride_def);
+                        // The candidates read component 0 of these, which may be vectors: a phi of one component
+                        // cannot take the sum of a vector.
+                        nir_def *stride = nir_channel(&b, c.stride_def, 0);
+                        nir_def *base = c.off_def ? nir_iadd(&b, c.init_def, nir_channel(&b, c.off_def, 0)) : c.init_def;
+                        nir_def *acc_init = nir_imul(&b, base, stride);
+                        nir_def *acc_step = nir_imul(&b, nir_channel(&b, c.step_def, 0), stride);
 
                         nir_phi_instr *acc_phi = nir_phi_instr_create(nir);
                         nir_def_init(&acc_phi->instr, &acc_phi->def, 1, 32);
@@ -5338,6 +5341,7 @@ void mark_nonuniform_bindless_accesses(nir_shader *nir) {
         bool changed = false;
 
         nir_foreach_function_impl (impl, nir) {
+            bool impl_changed = false;
             nir_foreach_block (block, impl) {
                 nir_foreach_instr (instr, block) {
                     if (instr->type == nir_instr_type_tex) {
@@ -5350,13 +5354,13 @@ void mark_nonuniform_bindless_accesses(nir_shader *nir) {
                                  s.src_type == nir_tex_src_texture_offset) &&
                                 !tex->texture_non_uniform) {
                                 tex->texture_non_uniform = true;
-                                changed = true;
+                                impl_changed = true;
                             } else if ((s.src_type == nir_tex_src_sampler_handle ||
                                         s.src_type == nir_tex_src_sampler_2_handle ||
                                         s.src_type == nir_tex_src_sampler_offset) &&
                                        !tex->sampler_non_uniform) {
                                 tex->sampler_non_uniform = true;
-                                changed = true;
+                                impl_changed = true;
                             }
                         }
                     } else if (instr->type == nir_instr_type_intrinsic) {
@@ -5395,11 +5399,14 @@ void mark_nonuniform_bindless_accesses(nir_shader *nir) {
                             nir_intrinsic_set_access(
                                 intr,
                                 static_cast<enum gl_access_qualifier>(acc | ACCESS_NON_UNIFORM));
-                            changed = true;
+                            impl_changed = true;
                         }
                     }
                 }
             }
+            // Invalidate divergence metadata so the next iteration re-analyzes newly non-uniform results.
+            if (impl_changed) nir_progress(true, impl, nir_metadata_control_flow);
+            changed |= impl_changed;
         }
         if (!changed) break;
     }
@@ -9788,6 +9795,26 @@ LoweringResult compile_air_entry_to_ir3(void *mesa_ir3_compiler,
         res.error_detail = std::move(budget_err);
         return res;
     }
+
+    // AIR lowering has resolved overrides and required sizes per dimension.
+    // All three dimensions are zero for a variable workgroup.
+    const auto &ls = res.meta.local_size;
+    const uint64_t cs_wg_size = static_cast<uint64_t>(ls[0]) * ls[1] * ls[2];
+
+    // Mesa 85fda3b3's ir3_get_reg_independent_max_waves calls exit(1) if a
+    // fixed workgroup cannot reach a barrier together. Switch oversized groups
+    // to IR3's variable-size path before cloning retry NIR; keep res.meta intact.
+    if (entry.stage == AirStage::Compute && nir->info.uses_control_barrier &&
+        !nir->info.workgroup_size_variable) {
+        const auto *info = compiler->info;
+        const unsigned stack_waves = compiler->branchstack_size / compiler->max_branchstack;
+        const unsigned min_waves = std::min<unsigned>(info->max_waves, stack_waves);
+        const unsigned guaranteed = (min_waves - min_waves % info->wave_granularity) * info->threadsize_base;
+        if (cs_wg_size > guaranteed || nir->info.shared_size > info->cs_shared_mem_size) {
+            nir->info.workgroup_size_variable = true;
+            std::memset(nir->info.workgroup_size, 0, sizeof(nir->info.workgroup_size));
+        }
+    }
     const bool eligible_lsr_unroll =
         !legacy_v34_mode() &&
         (nir->info.stage == MESA_SHADER_COMPUTE || nir_instr_count_at_most(nir, 2500u));
@@ -10242,7 +10269,6 @@ LoweringResult compile_air_entry_to_ir3(void *mesa_ir3_compiler,
         s_single_on_spill &&
         (entry.stage == AirStage::Compute || entry.stage == AirStage::Fragment) &&
         sh_opts.real_wavesize == IR3_SINGLE_OR_DOUBLE;
-    const uint32_t cs_wg_size = res.meta.local_size[0] * res.meta.local_size[1] * res.meta.local_size[2];
     const bool eligible_w128_retry =
         !legacy_v34_mode() && s_w128_max_reg > 12 &&
         sh_opts.real_wavesize == IR3_SINGLE_OR_DOUBLE && !res.meta.uses_subgroups &&
@@ -11262,6 +11288,19 @@ LoweringResult compile_air_entry_to_ir3(void *mesa_ir3_compiler,
         wg_retry_nir = nullptr;
     }
 
+    // Use the final variant's hardware wave width, rounded down to wave_granularity pairs.
+    uint32_t max_waves = v->info.max_waves;
+    if (entry.stage == AirStage::Compute && v->has_barrier) {
+        max_waves -= max_waves % compiler->info->wave_granularity;
+        if (!max_waves || cs_wg_size > static_cast<uint64_t>(max_waves) * v->info.subgroup_size ||
+            v->shared_size > compiler->info->cs_shared_mem_size) {
+            ir3_shader_destroy(shader);
+            res.status = NM_AIR_ERR_IR3_COMPILE_FAILED;
+            res.error_detail = "Workgroup exceeds IR3 barrier residency";
+            return res;
+        }
+    }
+
     res.ir3_bytes.resize(v->info.size);
     std::memcpy(res.ir3_bytes.data(), v->bin, v->info.size);
 
@@ -11285,7 +11324,7 @@ LoweringResult compile_air_entry_to_ir3(void *mesa_ir3_compiler,
     refl.shared_size_bytes = v->shared_size;
     refl.pvtmem_size_bytes = v->pvtmem_size;
     refl.subgroup_size = v->info.subgroup_size;
-    refl.max_waves = v->info.max_waves;
+    refl.max_waves = max_waves;
     refl.local_size[0] = v->local_size[0] ? v->local_size[0] : res.meta.local_size[0];
     refl.local_size[1] = v->local_size[1] ? v->local_size[1] : res.meta.local_size[1];
     refl.local_size[2] = v->local_size[2] ? v->local_size[2] : res.meta.local_size[2];

@@ -7,7 +7,7 @@
     },
     "CHANGELOG.md": {
       "before_edit_sha256": "4aab0a13e07b6a0ecb2bed0b3c26431e6bd69607288661a466fd0a2564815694",
-      "sha256": "a3d3d64af303e40579ee2e706b7f7229c6e3f1df1f7388aab2aa1d2dbce65af3",
+      "sha256": "c27814e49d245211ef15fb94bde37160e923c553826f3592eaf70127a2ddbe2c",
       "source": "split/gpu_docs/CHANGELOG.md"
     },
     "LICENSE": {
@@ -38,12 +38,12 @@
     },
     "README.md": {
       "before_edit_sha256": "63d6394eccfdbe1a91b2d7f6ed855f686b47682b86f846d07f9aa7baba3e9acc",
-      "sha256": "b481bf55d12583ee30a34ab5f2b07d8394eb5a33866d186bd28b1a62d34cae8c",
+      "sha256": "cc0bcedd5a73fc964617ab5fdce069f938d7d4ba69fe9fc7e6572a175ec5d241",
       "source": "split/gpu_docs/README.md"
     },
     "README_EN.md": {
       "before_edit_sha256": "e56929aaf5f0f3fe9ecc48d3ac078b94bc1ea9f8a14c961005fc88c61605dce1",
-      "sha256": "dc24cb4875b87ef36b23e4943e041a1c553045c724ec8d5d2caeeaa62a177690",
+      "sha256": "628d7321420b9df87fcec69caba8252fb5f1076f88db9438265a481bf8222884",
       "source": "split/gpu_docs/README_EN.md"
     },
     "Sources/Cargo.toml": {
@@ -105,16 +105,16 @@
     },
     "Sources/cpp/air-to-nir/src/air_to_nir_cabi.cpp": {
       "before_edit_sha256": "7cc97d0f844e4e434ae2af8e76f45d523da81d891fa60bb2f02190092f50103f",
-      "sha256": "cf5650ca13cb699b40f2389379549c22d808b92d6271b5f9f12cd01cfee8185f",
-      "source": "NativeMetal@b0e5dfafe85d7f32fc90022eebe6b57ca59a24a2/cpp/air-to-nir/src/air_to_nir_cabi.cpp",
+      "sha256": "d6637552251ce18b6999b6f556a0c6d9cb7da37d4038b33eae4227c7adb46219",
+      "source": "NativeMetal@bad4c04190ce36f03ecf6a882677ee69464178e1/cpp/air-to-nir/src/air_to_nir_cabi.cpp",
       "spdx_mentions": [
         "BSD-2-Clause-Patent"
       ]
     },
     "Sources/cpp/air-to-nir/src/ir3_pipeline.cpp": {
       "before_edit_sha256": "d425965719ead8fd40a009b0632f0d149a5fbf4e2834cf0bbf62f8832092b06d",
-      "sha256": "e40e4170efb6cd198fa685fa2a3dee1d664d282d8747d59f92854c21b42479d2",
-      "source": "NativeMetal@b0e5dfafe85d7f32fc90022eebe6b57ca59a24a2/cpp/air-to-nir/src/ir3_pipeline.cpp",
+      "sha256": "4fbabe00b99c742b93b11432b893c49602e42bd4c84714cb0049546383bb707a",
+      "source": "NativeMetal@bad4c04190ce36f03ecf6a882677ee69464178e1/cpp/air-to-nir/src/ir3_pipeline.cpp",
       "spdx_mentions": [
         "BSD-2-Clause-Patent",
         "MIT "
@@ -248,8 +248,8 @@
     },
     "Sources/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm": {
       "before_edit_sha256": "a55557abd818e7766c1a8e29507ce2038d61b656f5fca01f82ea59ed44743d8e",
-      "sha256": "084e481ade6bb899899c33ed833a14ee790e02c50b1c4fef13474b626dd9f354",
-      "source": "NativeMetal@b0e5dfafe85d7f32fc90022eebe6b57ca59a24a2/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm",
+      "sha256": "d4a2e6bafd23356a2251e8e81b58096a8a6fb14b20663b507b015b8b5db6f84f",
+      "source": "NativeMetal@bad4c04190ce36f03ecf6a882677ee69464178e1/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm",
       "spdx_mentions": [
         "BSD-2-Clause-Patent",
         "MIT ",
@@ -405,7 +405,7 @@
     },
     "patches/NativeMetal.patch": {
       "before_edit_sha256": "48296c1d5869d6544a9d7d3f01fe43ebbfd4e41864032c6b86584e5578af8dbf",
-      "sha256": "7db813f117a7c96d7c009814d8cf1dd4f6b2f76f95fb9438f2428064542166df",
+      "sha256": "d297c2560aee162667866fbb4071e1b91c6e80e9aa42ef2442e99db261016ab4",
       "source": "graphics-review/NativeMetal.patch",
       "spdx_mentions": [
         "BSD-2-Clause-Patent",
@@ -415,12 +415,12 @@
     },
     "patches/README.md": {
       "before_edit_sha256": "413ccb51ebeeb69c9d93277f47f885ee91e8297c034aea2c57c397c7bacc4dda",
-      "sha256": "808e6653cc11bb75bded2420d80b751b25444cd69e1cc55a87f2fde9aa4ea3ce",
+      "sha256": "02fb238dfd25663b90a9edc49bb3f4ee0aa96386f394ca74355d9866a76fd76b",
       "source": "graphics-review/README.md"
     },
     "patches/inventory.json": {
       "before_edit_sha256": "d079a67ee80ac3b905f3761e9e0000f250ee8b725b86a568b70d2233d24e459e",
-      "sha256": "59f31504ab02eb279b20b3f79696ae03321fbb4a79e2f6c16614ff6444f4000a",
+      "sha256": "80f8140e380e6db3954f00ac52f934fec72d947f118943c5380191ba3f5ccb90",
       "source": "graphics-review"
     },
     "patches/shaders/build_headers.py": {
