@@ -977,12 +977,6 @@ NmEmitStatus nm_a740_pack_buffer_descriptor(uint64_t gpu_va, uint64_t size_bytes
     // (elem_size=2) so 16-bit (ldib.u16/stib.u16), 32-bit (ldib.u32), and 64-bit atomics all
     // bounds-check the full buffer without clipping half4 SSBOs (#203.1).
     constexpr uint32_t kElemSize = 2u;
-    const uint64_t base_iova = gpu_va & ~0x3FULL;
-    const uint32_t texel_offset = static_cast<uint32_t>((gpu_va & 0x3FULL) / kElemSize);
-    // For 4B-aligned VAs (all page-aligned MTLBuffers & aligned slices), round 16-bit element count
-    // up to an even count (4B granularity) so 8-bit/align-1 SSBO stores lowered by air-to-nir-v9 to
-    // 32-bit ssbo_atomic RMW on 1..3B / non-4B-multiple tail buffers never fail TPL1 bounds checks.
-    // Because gpu_va % 4 == 0 and GPU BOs are 4 KiB page-aligned, rounding up to 4B never crosses a page.
     // A6xx/A7xx TPL1 buffer descriptors encode total elements in the 27-bit WIDTH+HEIGHT field
     // (Mesa freedreno_devices.py: max_texel_buffer_range_elements = 1 << 27). Values >= (1 << 27)
     // overflow the hardware counter (e.g. 0x20000000 wraps the low 27 bits to 0, failing every
@@ -994,36 +988,56 @@ NmEmitStatus nm_a740_pack_buffer_descriptor(uint64_t gpu_va, uint64_t size_bytes
     const uint32_t elements = std::max<uint32_t>(
         1u, static_cast<uint32_t>(std::min<uint64_t>(raw_elems, kA7xxMaxBufferElems)));
 
-    out_dwords[0] =
-        A6XX_TEX_MEMOBJ_0_TILE_MODE(TILE6_LINEAR) |
-        A6XX_TEX_MEMOBJ_0_SWAP(WZYX) |
-        A6XX_TEX_MEMOBJ_0_FMT(FMT6_16_UINT) |
-        A6XX_TEX_MEMOBJ_0_MIPLVLS(0) |
-        A6XX_TEX_MEMOBJ_0_SWIZ_X(A6XX_TEX_X) |
-        A6XX_TEX_MEMOBJ_0_SWIZ_Y(A6XX_TEX_Y) |
-        A6XX_TEX_MEMOBJ_0_SWIZ_Z(A6XX_TEX_Z) |
-        A6XX_TEX_MEMOBJ_0_SWIZ_W(A6XX_TEX_W);
-    out_dwords[1] =
-        A6XX_TEX_MEMOBJ_1_WIDTH(elements & 0x7FFFu) |
-        A6XX_TEX_MEMOBJ_1_HEIGHT(elements >> 15u);
-    if (out_dwords[1] == 0) {
-        out_dwords[1] = A6XX_TEX_MEMOBJ_1_WIDTH(1);
-    }
-    out_dwords[2] =
-        A6XX_TEX_MEMOBJ_2_STRUCTSIZETEXELS(1) |
-        A6XX_TEX_MEMOBJ_2_STARTOFFSETTEXELS(texel_offset) |
-        A6XX_TEX_MEMOBJ_2_TYPE(A6XX_TEX_BUFFER);
-    out_dwords[4] = static_cast<uint32_t>(base_iova & 0xFFFFFFFFULL);
-    out_dwords[5] = static_cast<uint32_t>((base_iova >> 32u) & 0x1FFFFULL);
+    if constexpr (kDescGen8) {
+        const uint32_t wh = ((elements & 0x7FFFu) != 0u || (elements >> 15u) != 0u)
+            ? (A8XX_TEX_MEMOBJ_2_WIDTH(elements & 0x7FFFu) | A8XX_TEX_MEMOBJ_2_HEIGHT(elements >> 15u))
+            : A8XX_TEX_MEMOBJ_2_WIDTH(1u);
+        out_dwords[0] = A8XX_TEX_MEMOBJ_0_INSTANCE_DESC_BASE_LO(static_cast<uint32_t>(gpu_va));
+        out_dwords[1] = A8XX_TEX_MEMOBJ_1_BASE_HI(static_cast<uint32_t>(gpu_va >> 32u)) |
+                        A8XX_TEX_MEMOBJ_1_TYPE(A6XX_TEX_BUFFER) |
+                        A8XX_TEX_MEMOBJ_1_STRUCTSIZETEXELS(1u);
+        out_dwords[2] = wh | A8XX_TEX_MEMOBJ_2_SAMPLES(MSAA_ONE);
+        out_dwords[3] = A8XX_TEX_MEMOBJ_3_FMT(FMT6_16_UINT) |
+                        A8XX_TEX_MEMOBJ_3_SWAP(WZYX) |
+                        A8XX_TEX_MEMOBJ_3_SWIZ_X(A8XX_SWIZ_X) |
+                        A8XX_TEX_MEMOBJ_3_SWIZ_Y(A8XX_SWIZ_Y) |
+                        A8XX_TEX_MEMOBJ_3_SWIZ_Z(A8XX_SWIZ_Z) |
+                        A8XX_TEX_MEMOBJ_3_SWIZ_W(A8XX_SWIZ_W);
+        out_dwords[4] = A8XX_TEX_MEMOBJ_4_TILE_MODE(TILE6_LINEAR);
+        return NM_EMIT_OK;
+    } else {
+        const uint64_t base_iova = gpu_va & ~0x3FULL;
+        const uint32_t texel_offset = static_cast<uint32_t>((gpu_va & 0x3FULL) / kElemSize);
+        out_dwords[0] =
+            A6XX_TEX_MEMOBJ_0_TILE_MODE(TILE6_LINEAR) |
+            A6XX_TEX_MEMOBJ_0_SWAP(WZYX) |
+            A6XX_TEX_MEMOBJ_0_FMT(FMT6_16_UINT) |
+            A6XX_TEX_MEMOBJ_0_MIPLVLS(0) |
+            A6XX_TEX_MEMOBJ_0_SWIZ_X(A6XX_TEX_X) |
+            A6XX_TEX_MEMOBJ_0_SWIZ_Y(A6XX_TEX_Y) |
+            A6XX_TEX_MEMOBJ_0_SWIZ_Z(A6XX_TEX_Z) |
+            A6XX_TEX_MEMOBJ_0_SWIZ_W(A6XX_TEX_W);
+        out_dwords[1] =
+            A6XX_TEX_MEMOBJ_1_WIDTH(elements & 0x7FFFu) |
+            A6XX_TEX_MEMOBJ_1_HEIGHT(elements >> 15u);
+        if (out_dwords[1] == 0) {
+            out_dwords[1] = A6XX_TEX_MEMOBJ_1_WIDTH(1);
+        }
+        out_dwords[2] =
+            A6XX_TEX_MEMOBJ_2_STRUCTSIZETEXELS(1) |
+            A6XX_TEX_MEMOBJ_2_STARTOFFSETTEXELS(texel_offset) |
+            A6XX_TEX_MEMOBJ_2_TYPE(A6XX_TEX_BUFFER);
+        out_dwords[4] = static_cast<uint32_t>(base_iova & 0xFFFFFFFFULL);
+        out_dwords[5] = static_cast<uint32_t>((base_iova >> 32u) & 0x1FFFFULL);
 
-    // A7XX SSBO emulation metadata (resinfo / bounds-checked 64-bit pointer fallback):
-    const uint64_t encoded_size = size_bytes << 6u;
-    out_dwords[7] = static_cast<uint32_t>(encoded_size & 0x07FFFFFFULL);
-    out_dwords[8] = static_cast<uint32_t>((encoded_size >> 26u) & 0xFFFFFFFFULL);
-    out_dwords[11] = static_cast<uint32_t>(gpu_va & 0xFFFFFFFFULL);
-    out_dwords[12] = static_cast<uint32_t>((gpu_va >> 32u) & 0xFFFFFFFFULL);
-    if constexpr (kDescGen8) a6xx_tex_desc_to_a8xx(out_dwords, gpu_va, false);
-    return NM_EMIT_OK;
+        // A7XX SSBO emulation metadata (resinfo / bounds-checked 64-bit pointer fallback):
+        const uint64_t encoded_size = size_bytes << 6u;
+        out_dwords[7] = static_cast<uint32_t>(encoded_size & 0x07FFFFFFULL);
+        out_dwords[8] = static_cast<uint32_t>((encoded_size >> 26u) & 0xFFFFFFFFULL);
+        out_dwords[11] = static_cast<uint32_t>(gpu_va & 0xFFFFFFFFULL);
+        out_dwords[12] = static_cast<uint32_t>((gpu_va >> 32u) & 0xFFFFFFFFULL);
+        return NM_EMIT_OK;
+    }
 }
 
 NmEmitStatus nm_a740_pack_buffer_u8_descriptor(uint64_t gpu_va, uint64_t size_bytes,
@@ -1036,34 +1050,52 @@ NmEmitStatus nm_a740_pack_buffer_u8_descriptor(uint64_t gpu_va, uint64_t size_by
     // elem_size = 1 byte, STARTOFFSETTEXELS = (gpu_va & 0x3F) (6 bits, supports any 1B alignment),
     // 27-bit WIDTH+HEIGHT element count (up to 128 MiB - 1B).
     constexpr uint64_t kA7xxMaxBufferElems = (1ULL << 27u) - 1ULL;
-    const uint64_t base_iova = gpu_va & ~0x3FULL;
-    const uint32_t texel_offset = static_cast<uint32_t>(gpu_va & 0x3FULL);
     const uint32_t elements = std::max<uint32_t>(
         1u, static_cast<uint32_t>(std::min<uint64_t>(size_bytes, kA7xxMaxBufferElems)));
 
-    out_dwords[0] =
-        A6XX_TEX_MEMOBJ_0_TILE_MODE(TILE6_LINEAR) |
-        A6XX_TEX_MEMOBJ_0_SWAP(WZYX) |
-        A6XX_TEX_MEMOBJ_0_FMT(FMT6_8_UINT) |
-        A6XX_TEX_MEMOBJ_0_MIPLVLS(0) |
-        A6XX_TEX_MEMOBJ_0_SWIZ_X(A6XX_TEX_X) |
-        A6XX_TEX_MEMOBJ_0_SWIZ_Y(A6XX_TEX_Y) |
-        A6XX_TEX_MEMOBJ_0_SWIZ_Z(A6XX_TEX_Z) |
-        A6XX_TEX_MEMOBJ_0_SWIZ_W(A6XX_TEX_W);
-    out_dwords[1] =
-        A6XX_TEX_MEMOBJ_1_WIDTH(elements & 0x7FFFu) |
-        A6XX_TEX_MEMOBJ_1_HEIGHT(elements >> 15u);
-    if (out_dwords[1] == 0) {
-        out_dwords[1] = A6XX_TEX_MEMOBJ_1_WIDTH(1);
+    if constexpr (kDescGen8) {
+        const uint32_t wh = ((elements & 0x7FFFu) != 0u || (elements >> 15u) != 0u)
+            ? (A8XX_TEX_MEMOBJ_2_WIDTH(elements & 0x7FFFu) | A8XX_TEX_MEMOBJ_2_HEIGHT(elements >> 15u))
+            : A8XX_TEX_MEMOBJ_2_WIDTH(1u);
+        out_dwords[0] = A8XX_TEX_MEMOBJ_0_INSTANCE_DESC_BASE_LO(static_cast<uint32_t>(gpu_va));
+        out_dwords[1] = A8XX_TEX_MEMOBJ_1_BASE_HI(static_cast<uint32_t>(gpu_va >> 32u)) |
+                        A8XX_TEX_MEMOBJ_1_TYPE(A6XX_TEX_BUFFER) |
+                        A8XX_TEX_MEMOBJ_1_STRUCTSIZETEXELS(1u);
+        out_dwords[2] = wh | A8XX_TEX_MEMOBJ_2_SAMPLES(MSAA_ONE);
+        out_dwords[3] = A8XX_TEX_MEMOBJ_3_FMT(FMT6_8_UINT) |
+                        A8XX_TEX_MEMOBJ_3_SWAP(WZYX) |
+                        A8XX_TEX_MEMOBJ_3_SWIZ_X(A8XX_SWIZ_X) |
+                        A8XX_TEX_MEMOBJ_3_SWIZ_Y(A8XX_SWIZ_Y) |
+                        A8XX_TEX_MEMOBJ_3_SWIZ_Z(A8XX_SWIZ_Z) |
+                        A8XX_TEX_MEMOBJ_3_SWIZ_W(A8XX_SWIZ_W);
+        out_dwords[4] = A8XX_TEX_MEMOBJ_4_TILE_MODE(TILE6_LINEAR);
+        return NM_EMIT_OK;
+    } else {
+        const uint64_t base_iova = gpu_va & ~0x3FULL;
+        const uint32_t texel_offset = static_cast<uint32_t>(gpu_va & 0x3FULL);
+        out_dwords[0] =
+            A6XX_TEX_MEMOBJ_0_TILE_MODE(TILE6_LINEAR) |
+            A6XX_TEX_MEMOBJ_0_SWAP(WZYX) |
+            A6XX_TEX_MEMOBJ_0_FMT(FMT6_8_UINT) |
+            A6XX_TEX_MEMOBJ_0_MIPLVLS(0) |
+            A6XX_TEX_MEMOBJ_0_SWIZ_X(A6XX_TEX_X) |
+            A6XX_TEX_MEMOBJ_0_SWIZ_Y(A6XX_TEX_Y) |
+            A6XX_TEX_MEMOBJ_0_SWIZ_Z(A6XX_TEX_Z) |
+            A6XX_TEX_MEMOBJ_0_SWIZ_W(A6XX_TEX_W);
+        out_dwords[1] =
+            A6XX_TEX_MEMOBJ_1_WIDTH(elements & 0x7FFFu) |
+            A6XX_TEX_MEMOBJ_1_HEIGHT(elements >> 15u);
+        if (out_dwords[1] == 0) {
+            out_dwords[1] = A6XX_TEX_MEMOBJ_1_WIDTH(1);
+        }
+        out_dwords[2] =
+            A6XX_TEX_MEMOBJ_2_STRUCTSIZETEXELS(1) |
+            A6XX_TEX_MEMOBJ_2_STARTOFFSETTEXELS(texel_offset) |
+            A6XX_TEX_MEMOBJ_2_TYPE(A6XX_TEX_BUFFER);
+        out_dwords[4] = static_cast<uint32_t>(base_iova & 0xFFFFFFFFULL);
+        out_dwords[5] = static_cast<uint32_t>((base_iova >> 32u) & 0x1FFFFULL);
+        return NM_EMIT_OK;
     }
-    out_dwords[2] =
-        A6XX_TEX_MEMOBJ_2_STRUCTSIZETEXELS(1) |
-        A6XX_TEX_MEMOBJ_2_STARTOFFSETTEXELS(texel_offset) |
-        A6XX_TEX_MEMOBJ_2_TYPE(A6XX_TEX_BUFFER);
-    out_dwords[4] = static_cast<uint32_t>(base_iova & 0xFFFFFFFFULL);
-    out_dwords[5] = static_cast<uint32_t>((base_iova >> 32u) & 0x1FFFFULL);
-    if constexpr (kDescGen8) a6xx_tex_desc_to_a8xx(out_dwords, gpu_va, false);
-    return NM_EMIT_OK;
 }
 
 NmEmitStatus nm_a740_pack_ubo_descriptor(uint64_t gpu_va, uint64_t size_bytes,
@@ -1145,30 +1177,48 @@ NmEmitStatus nm_a740_pack_texture_descriptor_ex(const NmA740TextureDescParams *p
         if (elements == 0u || elements > (1u << 27u)) {
             return NM_EMIT_ERR_INVALID_ARGUMENT;
         }
-        const uint64_t base_iova = params->gpu_va & ~0x3FULL;
-        const uint32_t texel_offset = static_cast<uint32_t>((params->gpu_va & 0x3FULL) / elem_size);
         std::memset(out_dwords, 0, NM_A740_BINDLESS_DESC_BYTES);
-        out_dwords[0] =
-            A6XX_TEX_MEMOBJ_0_TILE_MODE(TILE6_LINEAR) |
-            (srgb ? A6XX_TEX_MEMOBJ_0_SRGB : 0u) |
-            A6XX_TEX_MEMOBJ_0_FMT(hw_fmt) |
-            A6XX_TEX_MEMOBJ_0_SWAP(swap) |
-            A6XX_TEX_MEMOBJ_0_MIPLVLS(0) |
-            A6XX_TEX_MEMOBJ_0_SWIZ_X(swiz_x) |
-            A6XX_TEX_MEMOBJ_0_SWIZ_Y(swiz_y) |
-            A6XX_TEX_MEMOBJ_0_SWIZ_Z(swiz_z) |
-            A6XX_TEX_MEMOBJ_0_SWIZ_W(swiz_w);
-        out_dwords[1] =
-            A6XX_TEX_MEMOBJ_1_WIDTH(elements & 0x7FFFu) |
-            A6XX_TEX_MEMOBJ_1_HEIGHT(elements >> 15u);
-        out_dwords[2] =
-            A6XX_TEX_MEMOBJ_2_STRUCTSIZETEXELS(1) |
-            A6XX_TEX_MEMOBJ_2_STARTOFFSETTEXELS(texel_offset) |
-            A6XX_TEX_MEMOBJ_2_TYPE(A6XX_TEX_BUFFER);
-        out_dwords[4] = static_cast<uint32_t>(base_iova & 0xFFFFFFFFULL);
-        out_dwords[5] = static_cast<uint32_t>((base_iova >> 32u) & 0x1FFFFULL);
-        if constexpr (kDescGen8) a6xx_tex_desc_to_a8xx(out_dwords, params->gpu_va, false);
-        return NM_EMIT_OK;
+        if constexpr (kDescGen8) {
+            out_dwords[0] = A8XX_TEX_MEMOBJ_0_INSTANCE_DESC_BASE_LO(static_cast<uint32_t>(params->gpu_va));
+            out_dwords[1] = A8XX_TEX_MEMOBJ_1_BASE_HI(static_cast<uint32_t>(params->gpu_va >> 32u)) |
+                            A8XX_TEX_MEMOBJ_1_TYPE(A6XX_TEX_BUFFER) |
+                            A8XX_TEX_MEMOBJ_1_STRUCTSIZETEXELS(1u);
+            out_dwords[2] = A8XX_TEX_MEMOBJ_2_WIDTH(elements & 0x7FFFu) |
+                            A8XX_TEX_MEMOBJ_2_HEIGHT(elements >> 15u) |
+                            A8XX_TEX_MEMOBJ_2_SAMPLES(MSAA_ONE);
+            out_dwords[3] = A8XX_TEX_MEMOBJ_3_FMT(hw_fmt) |
+                            A8XX_TEX_MEMOBJ_3_SWAP(swap) |
+                            A8XX_TEX_MEMOBJ_3_SWIZ_X((enum a8xx_tex_swiz)a8xx_swiz(swiz_x)) |
+                            A8XX_TEX_MEMOBJ_3_SWIZ_Y((enum a8xx_tex_swiz)a8xx_swiz(swiz_y)) |
+                            A8XX_TEX_MEMOBJ_3_SWIZ_Z((enum a8xx_tex_swiz)a8xx_swiz(swiz_z)) |
+                            A8XX_TEX_MEMOBJ_3_SWIZ_W((enum a8xx_tex_swiz)a8xx_swiz(swiz_w));
+            out_dwords[4] = A8XX_TEX_MEMOBJ_4_TILE_MODE(TILE6_LINEAR) |
+                            (srgb ? A8XX_TEX_MEMOBJ_4_SRGB : 0u);
+            return NM_EMIT_OK;
+        } else {
+            const uint64_t base_iova = params->gpu_va & ~0x3FULL;
+            const uint32_t texel_offset = static_cast<uint32_t>((params->gpu_va & 0x3FULL) / elem_size);
+            out_dwords[0] =
+                A6XX_TEX_MEMOBJ_0_TILE_MODE(TILE6_LINEAR) |
+                (srgb ? A6XX_TEX_MEMOBJ_0_SRGB : 0u) |
+                A6XX_TEX_MEMOBJ_0_FMT(hw_fmt) |
+                A6XX_TEX_MEMOBJ_0_SWAP(swap) |
+                A6XX_TEX_MEMOBJ_0_MIPLVLS(0) |
+                A6XX_TEX_MEMOBJ_0_SWIZ_X(swiz_x) |
+                A6XX_TEX_MEMOBJ_0_SWIZ_Y(swiz_y) |
+                A6XX_TEX_MEMOBJ_0_SWIZ_Z(swiz_z) |
+                A6XX_TEX_MEMOBJ_0_SWIZ_W(swiz_w);
+            out_dwords[1] =
+                A6XX_TEX_MEMOBJ_1_WIDTH(elements & 0x7FFFu) |
+                A6XX_TEX_MEMOBJ_1_HEIGHT(elements >> 15u);
+            out_dwords[2] =
+                A6XX_TEX_MEMOBJ_2_STRUCTSIZETEXELS(1) |
+                A6XX_TEX_MEMOBJ_2_STARTOFFSETTEXELS(texel_offset) |
+                A6XX_TEX_MEMOBJ_2_TYPE(A6XX_TEX_BUFFER);
+            out_dwords[4] = static_cast<uint32_t>(base_iova & 0xFFFFFFFFULL);
+            out_dwords[5] = static_cast<uint32_t>((base_iova >> 32u) & 0x1FFFFULL);
+            return NM_EMIT_OK;
+        }
     }
 
     const bool is_ubwc = (params->layout == NM_LAYOUT_UBWC_4);
@@ -1417,25 +1467,6 @@ NmEmitStatus nm_a740_pack_texture_descriptor_ex(const NmA740TextureDescParams *p
 
     std::memset(out_dwords, 0, NM_A740_BINDLESS_DESC_BYTES);
 
-    // Match golden `05_ycbcr_video__pid661__sub1.txt:2610-2645` and Mesa `fd6_view.cc:252-339`.
-    uint32_t w0 =
-        A6XX_TEX_MEMOBJ_0_TILE_MODE(tile) |
-        (srgb ? A6XX_TEX_MEMOBJ_0_SRGB : 0u) |
-        A6XX_TEX_MEMOBJ_0_FMT(hw_fmt) |
-        A6XX_TEX_MEMOBJ_0_SAMPLES(msaa) |
-        A6XX_TEX_MEMOBJ_0_SWAP(eff_swap) |
-        A6XX_TEX_MEMOBJ_0_SWIZ_X(swiz_x) |
-        A6XX_TEX_MEMOBJ_0_SWIZ_Y(swiz_y) |
-        A6XX_TEX_MEMOBJ_0_SWIZ_Z(swiz_z) |
-        A6XX_TEX_MEMOBJ_0_SWIZ_W(swiz_w);
-    if (is_ycbcr_2plane) {
-        // Chroma midpoint bits share MIPLVLS bitfield on A6xx/A7xx (`fd6_view.cc:282-286`).
-        if (params->chroma_midpoint_x) w0 |= A6XX_TEX_MEMOBJ_0_CHROMA_MIDPOINT_X;
-        if (params->chroma_midpoint_y) w0 |= A6XX_TEX_MEMOBJ_0_CHROMA_MIDPOINT_Y;
-    } else {
-        w0 |= A6XX_TEX_MEMOBJ_0_MIPLVLS(mips - 1u);
-    }
-
     static const bool sEnableA830MutableUbwc = []() {
         const char *v = std::getenv("NATIVE_METAL_ENABLE_A830_MUTABLE_UBWC");
         return v && v[0] != '\0' && v[0] != '0';
@@ -1454,16 +1485,7 @@ NmEmitStatus nm_a740_pack_texture_descriptor_ex(const NmA740TextureDescParams *p
         tex_format_cpp(params->pixel_format) >= 2u &&
         params->pixel_format != NM_FMT_RGB9E5_FLOAT;
 
-    out_dwords[0] = w0;
-    out_dwords[1] =
-        A6XX_TEX_MEMOBJ_1_WIDTH(params->width) |
-        A6XX_TEX_MEMOBJ_1_HEIGHT(params->height) |
-        (a830_mutable_ubwc ? A6XX_TEX_MEMOBJ_1_MUTABLEEN : 0u);
-    out_dwords[2] =
-        A6XX_TEX_MEMOBJ_2_PITCHALIGN(pitchalign_rel) |
-        A6XX_TEX_MEMOBJ_2_PITCH(params->stride_bytes) |
-        A6XX_TEX_MEMOBJ_2_TYPE(hw_type);
-    out_dwords[3] = A6XX_TEX_MEMOBJ_3_ARRAY_PITCH(array_pitch);
+    uint32_t min_3d_layersz_bytes = 0u;
     if (params->tex_type == NM_A740_TEX_3D) {
         // Mesa fd6_view.cc:341-344 + fd6_layout.c:291-324: Adreno A6xx/A7xx TPL1 requires
         // TEX_MEMOBJ_3_MIN_LAYERSZ to match the last mip level's 4 KiB-aligned 3D slice stride
@@ -1507,45 +1529,124 @@ NmEmitStatus nm_a740_pack_texture_descriptor_ex(const NmA740TextureDescParams *p
             last_slice_size = s;
             prev_pitch = pitch_l;
         }
-        out_dwords[3] |= A6XX_TEX_MEMOBJ_3_MIN_LAYERSZ(
-            static_cast<uint32_t>(std::min<uint64_t>(last_slice_size, 15ULL * 4096ULL)));
-    }
-    if (is_ubwc) {
-        out_dwords[3] |= A6XX_TEX_MEMOBJ_3_FLAG;
+        min_3d_layersz_bytes = static_cast<uint32_t>(std::min<uint64_t>(last_slice_size, 15ULL * 4096ULL));
     }
     // Mesa fd6_layout.c:163-173 & fd6_view.cc:278-279:
     // Set TILE_ALL on all TILE6_3 surfaces (so all mip levels and narrow surfaces stay TILE6_3
     // matching nm_a740_compute_tiled63_mip_layout) and on all depth/stencil UBWC surfaces.
-    if (is_tiled63 ||
+    const bool tile_all = is_tiled63 ||
         (is_ubwc && (is_depth_stencil_fmt || mips > 1u || explicit_ubwc ||
-                     params->tex_type == NM_A740_TEX_3D))) {
-        out_dwords[3] |= A6XX_TEX_MEMOBJ_3_TILE_ALL;
-    }
-    out_dwords[4] = static_cast<uint32_t>(pixel_va & 0xFFFFFFFFULL);
-    out_dwords[5] =
-        static_cast<uint32_t>((pixel_va >> 32u) & 0x1FFFFULL) |
-        A6XX_TEX_MEMOBJ_5_DEPTH(depth);
+                     params->tex_type == NM_A740_TEX_3D));
+    const uint32_t miplvls_val = is_ycbcr_2plane
+        ? ((params->chroma_midpoint_x ? 1u : 0u) | (params->chroma_midpoint_y ? 4u : 0u))
+        : ((mips - 1u) & 0xFu);
 
-    if (is_ycbcr_2plane) {
-        out_dwords[6] = A6XX_TEX_MEMOBJ_6_PLANE_PITCH(params->plane1_stride_bytes);
-        out_dwords[7] = static_cast<uint32_t>(params->plane1_gpu_va & 0xFFFFFFFFULL);
-        out_dwords[8] = static_cast<uint32_t>((params->plane1_gpu_va >> 32u) & 0x1FFFFULL);
-    } else {
-        const float clamped_lod = std::clamp(min_lod_clamp, 0.0f, 15.996f);
-        out_dwords[6] = A6XX_TEX_MEMOBJ_6_MIN_LOD_CLAMP(clamped_lod);
-        if (is_ubwc) {
-            const uint64_t flag_va = ubwc_flag_va;
-            out_dwords[7] = static_cast<uint32_t>(flag_va & 0xFFFFFFFFULL);
-            out_dwords[8] = static_cast<uint32_t>((flag_va >> 32u) & 0x1FFFFULL);
-            out_dwords[9] = A6XX_TEX_MEMOBJ_9_FLAG_BUFFER_ARRAY_PITCH(ubwc.flag_layer_size >> 2u);
-            out_dwords[10] =
-                A6XX_TEX_MEMOBJ_10_FLAG_BUFFER_PITCH(ubwc.flag_pitch) |
-                A6XX_TEX_MEMOBJ_10_FLAG_BUFFER_LOGW(ubwc.flag_logw) |
-                A6XX_TEX_MEMOBJ_10_FLAG_BUFFER_LOGH(ubwc.flag_logh);
+    if constexpr (kDescGen8) {
+        // Direct Gen8 (A8XX) descriptor packing (exact bit parity with a6xx_tex_desc_to_a8xx).
+        const uint32_t pitch_a6 = params->stride_bytes & 0x003FFFFFu;
+        out_dwords[0] = A8XX_TEX_MEMOBJ_0_BASE_LO(static_cast<uint32_t>(pixel_va));
+        out_dwords[1] = A8XX_TEX_MEMOBJ_1_BASE_HI(static_cast<uint32_t>(pixel_va >> 32u)) |
+                        A8XX_TEX_MEMOBJ_1_TYPE(hw_type) |
+                        A8XX_TEX_MEMOBJ_1_DEPTH(depth & 0x1FFFu);
+        out_dwords[2] = A8XX_TEX_MEMOBJ_2_WIDTH(params->width) |
+                        A8XX_TEX_MEMOBJ_2_HEIGHT(params->height) |
+                        A8XX_TEX_MEMOBJ_2_SAMPLES(msaa);
+        out_dwords[3] = A8XX_TEX_MEMOBJ_3_FMT(hw_fmt) |
+                        A8XX_TEX_MEMOBJ_3_SWAP(eff_swap) |
+                        A8XX_TEX_MEMOBJ_3_SWIZ_X((enum a8xx_tex_swiz)a8xx_swiz(swiz_x)) |
+                        A8XX_TEX_MEMOBJ_3_SWIZ_Y((enum a8xx_tex_swiz)a8xx_swiz(swiz_y)) |
+                        A8XX_TEX_MEMOBJ_3_SWIZ_Z((enum a8xx_tex_swiz)a8xx_swiz(swiz_z)) |
+                        A8XX_TEX_MEMOBJ_3_SWIZ_W((enum a8xx_tex_swiz)a8xx_swiz(swiz_w));
+        out_dwords[4] = A8XX_TEX_MEMOBJ_4_TILE_MODE(tile) |
+                        (tile_all ? A8XX_TEX_MEMOBJ_4_TILE_ALL : 0u) |
+                        (srgb ? A8XX_TEX_MEMOBJ_4_SRGB : 0u);
+        out_dwords[5] = a830_mutable_ubwc ? A8XX_TEX_MEMOBJ_5_MUTABLEEN : 0u;
+        out_dwords[6] = A8XX_TEX_MEMOBJ_6_TEX_LINE_OFFSET(pitch_a6 * 8u) |
+                        A8XX_TEX_MEMOBJ_6_MIN_LINE_OFFSET(pitchalign_rel) |
+                        A8XX_TEX_MEMOBJ_6_MIPLVLS(miplvls_val);
+        if (is_ycbcr_2plane) {
+            out_dwords[4] |= A8XX_TEX_MEMOBJ_4_BASE_U_LO(static_cast<uint32_t>(params->plane1_gpu_va));
+            out_dwords[5] |= A8XX_TEX_MEMOBJ_5_BASE_U_HI(static_cast<uint32_t>(params->plane1_gpu_va >> 32u));
+            out_dwords[9] = A8XX_TEX_MEMOBJ_9_UV_PITCH(params->plane1_stride_bytes & 0x00FFFFFFu);
+            return NM_EMIT_OK;
         }
+        out_dwords[7] = A8XX_TEX_MEMOBJ_7_ARRAY_SLICE_OFFSET(array_pitch) |
+                        (hw_type == A6XX_TEX_3D ? A8XX_TEX_MEMOBJ_7_MIN_ARRAY_SLIZE_OFFSET(min_3d_layersz_bytes) : 0u);
+        const float clamped_lod = std::clamp(min_lod_clamp, 0.0f, 15.996f);
+        out_dwords[9] = A8XX_TEX_MEMOBJ_9_MIN_LOD_CLAMP(clamped_lod);
+        if (is_ubwc) {
+            out_dwords[4] |= A8XX_TEX_MEMOBJ_4_FLAG | A8XX_TEX_MEMOBJ_4_FLAG_LO(static_cast<uint32_t>(ubwc_flag_va));
+            out_dwords[5] |= A8XX_TEX_MEMOBJ_5_FLAG_HI(static_cast<uint32_t>(ubwc_flag_va >> 32u)) |
+                             A8XX_TEX_MEMOBJ_5_FLAG_BUFFER_PITCH(ubwc.flag_pitch & 0x1FC0u);
+            out_dwords[8] = A8XX_TEX_MEMOBJ_8_FLAG_ARRAY_PITCH(ubwc.flag_layer_size & 0x007FF000u) |
+                            A8XX_TEX_MEMOBJ_8_FLAG_BUFFER_LOGW(ubwc.flag_logw) |
+                            A8XX_TEX_MEMOBJ_8_FLAG_BUFFER_LOGH(ubwc.flag_logh);
+        }
+        return NM_EMIT_OK;
+    } else {
+        // Match golden `05_ycbcr_video__pid661__sub1.txt:2610-2645` and Mesa `fd6_view.cc:252-339`.
+        uint32_t w0 =
+            A6XX_TEX_MEMOBJ_0_TILE_MODE(tile) |
+            (srgb ? A6XX_TEX_MEMOBJ_0_SRGB : 0u) |
+            A6XX_TEX_MEMOBJ_0_FMT(hw_fmt) |
+            A6XX_TEX_MEMOBJ_0_SAMPLES(msaa) |
+            A6XX_TEX_MEMOBJ_0_SWAP(eff_swap) |
+            A6XX_TEX_MEMOBJ_0_SWIZ_X(swiz_x) |
+            A6XX_TEX_MEMOBJ_0_SWIZ_Y(swiz_y) |
+            A6XX_TEX_MEMOBJ_0_SWIZ_Z(swiz_z) |
+            A6XX_TEX_MEMOBJ_0_SWIZ_W(swiz_w);
+        if (is_ycbcr_2plane) {
+            // Chroma midpoint bits share MIPLVLS bitfield on A6xx/A7xx (`fd6_view.cc:282-286`).
+            if (params->chroma_midpoint_x) w0 |= A6XX_TEX_MEMOBJ_0_CHROMA_MIDPOINT_X;
+            if (params->chroma_midpoint_y) w0 |= A6XX_TEX_MEMOBJ_0_CHROMA_MIDPOINT_Y;
+        } else {
+            w0 |= A6XX_TEX_MEMOBJ_0_MIPLVLS(mips - 1u);
+        }
+
+        out_dwords[0] = w0;
+        out_dwords[1] =
+            A6XX_TEX_MEMOBJ_1_WIDTH(params->width) |
+            A6XX_TEX_MEMOBJ_1_HEIGHT(params->height) |
+            (a830_mutable_ubwc ? A6XX_TEX_MEMOBJ_1_MUTABLEEN : 0u);
+        out_dwords[2] =
+            A6XX_TEX_MEMOBJ_2_PITCHALIGN(pitchalign_rel) |
+            A6XX_TEX_MEMOBJ_2_PITCH(params->stride_bytes) |
+            A6XX_TEX_MEMOBJ_2_TYPE(hw_type);
+        out_dwords[3] = A6XX_TEX_MEMOBJ_3_ARRAY_PITCH(array_pitch);
+        if (params->tex_type == NM_A740_TEX_3D) {
+            out_dwords[3] |= A6XX_TEX_MEMOBJ_3_MIN_LAYERSZ(min_3d_layersz_bytes);
+        }
+        if (is_ubwc) {
+            out_dwords[3] |= A6XX_TEX_MEMOBJ_3_FLAG;
+        }
+        if (tile_all) {
+            out_dwords[3] |= A6XX_TEX_MEMOBJ_3_TILE_ALL;
+        }
+        out_dwords[4] = static_cast<uint32_t>(pixel_va & 0xFFFFFFFFULL);
+        out_dwords[5] =
+            static_cast<uint32_t>((pixel_va >> 32u) & 0x1FFFFULL) |
+            A6XX_TEX_MEMOBJ_5_DEPTH(depth);
+
+        if (is_ycbcr_2plane) {
+            out_dwords[6] = A6XX_TEX_MEMOBJ_6_PLANE_PITCH(params->plane1_stride_bytes);
+            out_dwords[7] = static_cast<uint32_t>(params->plane1_gpu_va & 0xFFFFFFFFULL);
+            out_dwords[8] = static_cast<uint32_t>((params->plane1_gpu_va >> 32u) & 0x1FFFFULL);
+        } else {
+            const float clamped_lod = std::clamp(min_lod_clamp, 0.0f, 15.996f);
+            out_dwords[6] = A6XX_TEX_MEMOBJ_6_MIN_LOD_CLAMP(clamped_lod);
+            if (is_ubwc) {
+                const uint64_t flag_va = ubwc_flag_va;
+                out_dwords[7] = static_cast<uint32_t>(flag_va & 0xFFFFFFFFULL);
+                out_dwords[8] = static_cast<uint32_t>((flag_va >> 32u) & 0x1FFFFULL);
+                out_dwords[9] = A6XX_TEX_MEMOBJ_9_FLAG_BUFFER_ARRAY_PITCH(ubwc.flag_layer_size >> 2u);
+                out_dwords[10] =
+                    A6XX_TEX_MEMOBJ_10_FLAG_BUFFER_PITCH(ubwc.flag_pitch) |
+                    A6XX_TEX_MEMOBJ_10_FLAG_BUFFER_LOGW(ubwc.flag_logw) |
+                    A6XX_TEX_MEMOBJ_10_FLAG_BUFFER_LOGH(ubwc.flag_logh);
+            }
+        }
+        return NM_EMIT_OK;
     }
-    if constexpr (kDescGen8) a6xx_tex_desc_to_a8xx(out_dwords, 0u, is_ycbcr_2plane);
-    return NM_EMIT_OK;
 }
 
 NmEmitStatus nm_a740_pack_sampler_descriptor(const NmA740SamplerDescParams *params,
@@ -1580,33 +1681,58 @@ NmEmitStatus nm_a740_pack_sampler_descriptor(const NmA740SamplerDescParams *para
         default:                          fast_bc = A6XX_BORDER_COLOR_0_0_0_0; break;
     }
 
-    // Match Mesa 85fda3b36405 `tu_sampler.cc:126-163` for A6xx/A7xx.
-    out_dwords[0] =
-        (mip_linear ? A6XX_TEX_SAMP_0_MIPFILTER_LINEAR_NEAR : 0u) |
-        A6XX_TEX_SAMP_0_XY_MAG(mag) |
-        A6XX_TEX_SAMP_0_XY_MIN(min) |
-        A6XX_TEX_SAMP_0_ANISO(aniso) |
-        A6XX_TEX_SAMP_0_WRAP_S(map_addr_mode(params->addr_s)) |
-        A6XX_TEX_SAMP_0_WRAP_T(map_addr_mode(params->addr_t)) |
-        A6XX_TEX_SAMP_0_WRAP_R(map_addr_mode(params->addr_r)) |
-        A6XX_TEX_SAMP_0_LOD_BIAS(lod_bias);
+    if constexpr (kDescGen8) {
+        out_dwords[0] =
+            (mip_linear ? A8XX_TEX_SAMP_0_MIPFILTER_LINEAR_NEAR : 0u) |
+            (mip_none ? A8XX_TEX_SAMP_0_MIPMAPING_DIS : 0u) |
+            A8XX_TEX_SAMP_0_XY_MAG(mag) |
+            A8XX_TEX_SAMP_0_XY_MIN(min) |
+            A8XX_TEX_SAMP_0_WRAP_S(map_addr_mode(params->addr_s)) |
+            A8XX_TEX_SAMP_0_WRAP_T(map_addr_mode(params->addr_t)) |
+            A8XX_TEX_SAMP_0_WRAP_R(map_addr_mode(params->addr_r)) |
+            A8XX_TEX_SAMP_0_LOD_BIAS(lod_bias) |
+            A8XX_TEX_SAMP_0_ANISO(aniso);
+        out_dwords[1] =
+            A8XX_TEX_SAMP_1_MAX_LOD(max_lod) |
+            A8XX_TEX_SAMP_1_MIN_LOD(min_lod) |
+            (params->compare_enable
+                 ? A8XX_TEX_SAMP_1_COMPARE_FUNC(map_sampler_compare(params->compare_func))
+                 : 0u) |
+            (params->chroma_linear ? A8XX_TEX_SAMP_1_CHROMA_LINEAR : 0u) |
+            (params->unnormalized_coords ? A8XX_TEX_SAMP_1_UNNORM_COORDS : 0u);
+        out_dwords[2] =
+            A8XX_TEX_SAMP_2_FASTBORDERCOLOREN |
+            A8XX_TEX_SAMP_2_FASTBORDERCOLOR(fast_bc);
+        out_dwords[3] = 0u;
+        return NM_EMIT_OK;
+    } else {
+        // Match Mesa 85fda3b36405 `tu_sampler.cc:126-163` for A6xx/A7xx.
+        out_dwords[0] =
+            (mip_linear ? A6XX_TEX_SAMP_0_MIPFILTER_LINEAR_NEAR : 0u) |
+            A6XX_TEX_SAMP_0_XY_MAG(mag) |
+            A6XX_TEX_SAMP_0_XY_MIN(min) |
+            A6XX_TEX_SAMP_0_ANISO(aniso) |
+            A6XX_TEX_SAMP_0_WRAP_S(map_addr_mode(params->addr_s)) |
+            A6XX_TEX_SAMP_0_WRAP_T(map_addr_mode(params->addr_t)) |
+            A6XX_TEX_SAMP_0_WRAP_R(map_addr_mode(params->addr_r)) |
+            A6XX_TEX_SAMP_0_LOD_BIAS(lod_bias);
 
-    out_dwords[1] =
-        (params->unnormalized_coords ? A6XX_TEX_SAMP_1_UNNORM_COORDS : 0u) |
-        (mip_none ? A6XX_TEX_SAMP_1_MIPFILTER_LINEAR_FAR : 0u) |
-        A6XX_TEX_SAMP_1_MIN_LOD(min_lod) |
-        A6XX_TEX_SAMP_1_MAX_LOD(max_lod) |
-        (params->compare_enable
-             ? A6XX_TEX_SAMP_1_COMPARE_FUNC(map_sampler_compare(params->compare_func))
-             : 0u);
+        out_dwords[1] =
+            (params->unnormalized_coords ? A6XX_TEX_SAMP_1_UNNORM_COORDS : 0u) |
+            (mip_none ? A6XX_TEX_SAMP_1_MIPFILTER_LINEAR_FAR : 0u) |
+            A6XX_TEX_SAMP_1_MIN_LOD(min_lod) |
+            A6XX_TEX_SAMP_1_MAX_LOD(max_lod) |
+            (params->compare_enable
+                 ? A6XX_TEX_SAMP_1_COMPARE_FUNC(map_sampler_compare(params->compare_func))
+                 : 0u);
 
-    out_dwords[2] =
-        A6XX_TEX_SAMP_2_FASTBORDERCOLOR(fast_bc) |
-        A6XX_TEX_SAMP_2_FASTBORDERCOLOREN |
-        (params->chroma_linear ? A6XX_TEX_SAMP_2_CHROMA_LINEAR : 0u);
-    out_dwords[3] = 0u;
-    if constexpr (kDescGen8) a6xx_sampler_desc_to_a8xx(out_dwords);
-    return NM_EMIT_OK;
+        out_dwords[2] =
+            A6XX_TEX_SAMP_2_FASTBORDERCOLOR(fast_bc) |
+            A6XX_TEX_SAMP_2_FASTBORDERCOLOREN |
+            (params->chroma_linear ? A6XX_TEX_SAMP_2_CHROMA_LINEAR : 0u);
+        out_dwords[3] = 0u;
+        return NM_EMIT_OK;
+    }
 }
 
 } // extern "C"

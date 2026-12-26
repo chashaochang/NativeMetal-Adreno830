@@ -13629,12 +13629,44 @@ static int nm_v2_ycbcr_matrix_id_locked(NMV2Texture *tex) {
     return matrixId;
 }
 
-static void nm_v2_sync_ycbcr_iosurface_tex(NMV2Texture *tex) {
+static void nm_v2_sync_ycbcr_iosurface_tex(NMV2Texture *tex, BOOL forceCpuSync = NO) {
     if (!tex || !tex->_isYcbcrConverted || !tex->_iosurface || !tex->_res.cpu_ptr) return;
+    BOOL needGpuWait = NO;
+    NmV2ResourceInfo snapRes{};
+    NmV2ResourceInfo snapDstBufRes{};
+    NMV2_LOCK_RAW(tex->_purgeLock) {
+        if (!tex->_iosurface || !tex->_res.cpu_ptr || tex->_backingPurged) return;
+        const uint32_t curSeed0 = IOSurfaceGetSeed(tex->_iosurface);
+        if (!forceCpuSync && tex->_ycbcrSynced && curSeed0 == tex->_ycbcrLastSeed) {
+            return;
+        }
+        if (tex->_ycbcrSyncedByGpu) {
+            needGpuWait = YES;
+            snapRes = tex->_res;
+            if (tex->_ycbcrDstBuf) {
+                snapDstBufRes = tex->_ycbcrDstBuf->_res;
+            }
+        }
+    }
+    if (needGpuWait) {
+        NmV2Device *waitDev = nm_v2_dev_ptr(tex->_device, tex->_backendBox);
+        if (waitDev) {
+            if (snapRes.token_id != 0) {
+                (void)nm_v2_resource_wait_idle(waitDev, snapRes.token_id, snapRes.token_generation,
+                                                snapRes.token_kind, snapRes.token_flags,
+                                                nm_v2_fence_wait_timeout_ns());
+            }
+            if (snapDstBufRes.token_id != 0 && snapDstBufRes.token_id != snapRes.token_id) {
+                (void)nm_v2_resource_wait_idle(waitDev, snapDstBufRes.token_id, snapDstBufRes.token_generation,
+                                                snapDstBufRes.token_kind, snapDstBufRes.token_flags,
+                                                nm_v2_fence_wait_timeout_ns());
+            }
+        }
+    }
     NMV2_LOCK_RAW(tex->_purgeLock) {
         if (!tex->_iosurface || !tex->_res.cpu_ptr || tex->_backingPurged) return;
         const uint32_t curSeed = IOSurfaceGetSeed(tex->_iosurface);
-        if (tex->_ycbcrSynced && curSeed == tex->_ycbcrLastSeed) {
+        if (!forceCpuSync && tex->_ycbcrSynced && !tex->_ycbcrSyncedByGpu && curSeed == tex->_ycbcrLastSeed) {
             return;
         }
         if (IOSurfaceLock(tex->_iosurface, kIOSurfaceLockReadOnly, nullptr) != kIOReturnSuccess) {
@@ -18103,7 +18135,13 @@ static inline BOOL nm_v2_tiled63_mips_enabled(uint32_t chipId) {
         if (e != nullptr && e[0] != '\0') return (strcmp(e, "0") == 0) ? 1 : 0;
         return -1;
     }();
-    return (sEnv >= 0) ? (sEnv != 0 ? YES : NO) : ((chipId == NM_ADRENO750_CHIP_ID) ? YES : NO);
+    static const BOOL sA830TiledMips = []() -> BOOL {
+        const char *e = getenv("NM_A830_TILED_MIPS");
+        return (e != nullptr && e[0] != '\0' && e[0] != '0') ? YES : NO;
+    }();
+    if (sEnv >= 0) return sEnv != 0 ? YES : NO;
+    if (chipId == NM_ADRENO750_CHIP_ID) return YES;
+    return (chipId == NM_ADRENO830_CHIP_ID && sA830TiledMips) ? YES : NO;
 }
 
 static inline BOOL nm_v2_multimip_ubwc_enabled(void) {
@@ -18148,7 +18186,13 @@ static inline BOOL nm_v2_small_cs_tile63_enabled(uint32_t chipId) {
         if (e != nullptr && e[0] != '\0') return (strcmp(e, "0") != 0) ? 1 : 0;
         return -1;
     }();
-    return (sEnv >= 0) ? (sEnv != 0 ? YES : NO) : ((chipId == NM_ADRENO750_CHIP_ID) ? YES : NO);
+    static const BOOL sA830SmallCs = []() -> BOOL {
+        const char *e = getenv("NM_A830_SMALL_CS_TILE63");
+        return (e != nullptr && e[0] != '\0' && e[0] != '0') ? YES : NO;
+    }();
+    if (sEnv >= 0) return sEnv != 0 ? YES : NO;
+    if (chipId == NM_ADRENO750_CHIP_ID) return YES;
+    return (chipId == NM_ADRENO830_CHIP_ID && sA830SmallCs) ? YES : NO;
 }
 
 static inline uint32_t nm_v2_compute_use_res_flag(void) {
@@ -18200,6 +18244,10 @@ static inline uint16_t nm_v2_heap_color_layout_for_desc(MTLTextureDescriptor *de
         const char *s = getenv("NATIVE_METAL_DISABLE_A830_STORAGE_UBWC");
         return (s && s[0] != '\0' && s[0] != '0') ? YES : NO;
     }();
+    static const BOOL sA830EnableStorageUbwc = []() {
+        const char *s = getenv("NM_A830_STORAGE_UBWC");
+        return (s && s[0] != '\0' && s[0] != '0') ? YES : NO;
+    }();
     BOOL ubwcIsA830 = (chipId == NM_ADRENO830_CHIP_ID);
     BOOL ubwcGen8Restricted = NO;
 #if defined(NM_DEFAULT_CHIP_ID)
@@ -18225,7 +18273,8 @@ static inline uint16_t nm_v2_heap_color_layout_for_desc(MTLTextureDescriptor *de
          desc.textureType == MTLTextureType2DArray ||
          desc.textureType == MTLTextureType2DMultisampleArray);
     const BOOL ubwcA830FeatureOk = !ubwcIsA830 || sA830UnrestrictUbwc ||
-        (isPrivOrMemHeapB25 && is2dHeapB25 && !isStorageB25);
+        (isPrivOrMemHeapB25 && is2dHeapB25 &&
+         (!isStorageB25 || (sA830EnableStorageUbwc && !sA830DisableStorageUbwc)));
     if (sDisableHeapTiled || is3D || sampleCount != 1) {
         return NM_LAYOUT_LINEAR;
     }
@@ -37327,20 +37376,21 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
     const uint32_t curSeed = IOSurfaceGetSeed(base->_iosurface);
     const void *qPtr = (__bridge const void *)_cmdBuf->_queue;
     BOOL needGpu = NO;
+    BOOL crossQueueGpu = NO;
     NMV2_LOCK_RAW(base->_purgeLock) {
-        needGpu = (!base->_ycbcrSynced || curSeed != base->_ycbcrLastSeed ||
-                   (base->_ycbcrSyncedByGpu && base->_ycbcrLastQueuePtr != qPtr));
+        crossQueueGpu = (base->_ycbcrSyncedByGpu && base->_ycbcrLastQueuePtr != qPtr);
+        needGpu = (!base->_ycbcrSynced || curSeed != base->_ycbcrLastSeed || crossQueueGpu);
     }
     if (!needGpu) return;
     if (![self _canSafelySplitRenderPassForInternalCompute]) {
-        nm_v2_sync_ycbcr_iosurface_tex(base);
+        nm_v2_sync_ycbcr_iosurface_tex(base, crossQueueGpu);
         return;
     }
     [self _pauseRenderPassForInternalCompute];
     const BOOL ok = [_cmdBuf _encodeYcbcrConvertForTexture:base seed:curSeed];
     [self _reopenRenderPassAfterInternalCompute:@"reopen render pass after GPU YCbCr convert failed"];
     if (!ok) {
-        nm_v2_sync_ycbcr_iosurface_tex(base);
+        nm_v2_sync_ycbcr_iosurface_tex(base, crossQueueGpu);
     }
 }
 
@@ -41931,6 +41981,7 @@ static void nm_v2_log_nil_tex(const char *method, const char *reason,
     static BOOL sA830UnrestrictUbwc = NO;
     static BOOL sA830DisableDepthUbwc = NO;
     static BOOL sA830DisableStorageUbwc = NO;
+    static BOOL sA830EnableStorageUbwc = NO;
     static dispatch_once_t sA830UbwcOnce;
     dispatch_once(&sA830UbwcOnce, ^{
         const char *r = getenv("NATIVE_METAL_A830_UNRESTRICT_UBWC");
@@ -41939,8 +41990,9 @@ static void nm_v2_log_nil_tex(const char *method, const char *reason,
         sA830DisableDepthUbwc = (d && d[0] != '\0' && d[0] != '0') ? YES : NO;
         const char *s = getenv("NATIVE_METAL_DISABLE_A830_STORAGE_UBWC");
         sA830DisableStorageUbwc = (s && s[0] != '\0' && s[0] != '0') ? YES : NO;
+        const char *es = getenv("NM_A830_STORAGE_UBWC");
+        sA830EnableStorageUbwc = (es && es[0] != '\0' && es[0] != '0') ? YES : NO;
     });
-    (void)sA830DisableStorageUbwc;
     BOOL ubwcIsA830 = (chipId == NM_ADRENO830_CHIP_ID);
     BOOL ubwcGen8Restricted = NO;
 #if defined(NM_DEFAULT_CHIP_ID)
@@ -42107,7 +42159,8 @@ static void nm_v2_log_nil_tex(const char *method, const char *reason,
          (is2dOrMsaa || isDepthArrayUbwc) &&
          !is3D &&
          (!isDepthStencil || !sA830DisableDepthUbwc) &&
-         ((desc.usage & MTLTextureUsageShaderWrite) == 0));
+         (((desc.usage & MTLTextureUsageShaderWrite) == 0) ||
+          (sA830EnableStorageUbwc && !sA830DisableStorageUbwc)));
     const BOOL ubwcEligible =
         !sDisableUbwc && ubwcGen8Ok && ubwcA830FeatureOk &&
         (is2dOrMsaa || isDepthArrayUbwc || is3dUbwc) &&

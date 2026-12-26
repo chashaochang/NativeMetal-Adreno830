@@ -4443,8 +4443,18 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                             const char *e = std::getenv("NATIVE_METAL_DISABLE_A830_SYSMEM_FBFETCH_1DRAW");
                             return e && e[0] != '\0' && e[0] != '0';
                         }();
+#ifdef NM_PM4_HOST_TEST
+                        const bool sEnableA830SmartVscGmem = []() {
+#else
+                        static const bool sEnableA830SmartVscGmem = []() {
+#endif
+                            const char *e = std::getenv("NM_A830_SMART_VSC_GMEM");
+                            return e && e[0] != '\0' && e[0] != '0';
+                        }();
                         const bool is_a750_chip = (limits.chip_id == NM_ADRENO750_CHIP_ID);
                         const bool is_a830_chip = (limits.chip_id == NM_ADRENO830_CHIP_ID);
+                        const bool a830_smart_vsc_gmem = is_a830_chip && sEnableA830SmartVscGmem;
+                        const bool smart_vsc_chip = is_a750_chip || a830_smart_vsc_gmem;
                         const bool allow_a830_fbfetch_sysmem_probe =
                             is_a830_chip && !sDisableA830TurnipAutotune && !sDisableA830SysmemFbFetch1Draw &&
                             (rp.reserved <= 1u);
@@ -4686,7 +4696,7 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                                 const bool indirect_ok_for_gmem =
                                     !has_indirect_draw ||
                                     (!sDisableSingleTileGmemOpt && plan.total_tiles == 1u) ||
-                                    (is_a750_chip && !sDisableA750IndirectVsc && !hw_vsc_disabled(limits.chip_id) &&
+                                    (smart_vsc_chip && !sDisableA750IndirectVsc && !hw_vsc_disabled(limits.chip_id) &&
                                      limits.vsc_bo_va != 0ULL &&
                                      limits.vsc_bo_bytes >= vsc_min_bo_bytes);
                                 // v174 A750 Smart GMEM+HW-VSC Policy (mirrors Android Qualcomm Vulkan / Turnip):
@@ -4731,7 +4741,7 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                                 // Depth CCU with HW LRZ, while low-draw large shadows (e.g. 4096^2 8-14 draw
                                 // terrain shadow, rbCcu=79% in SYSMEM) stay in on-chip 3 MiB GMEM+VSC!
                                 const bool a750_depth_only_shadow_sysmem =
-                                    is_a750_chip && sShadowSysmem &&
+                                    smart_vsc_chip && sShadowSysmem &&
                                     (rp.color_count == 0u) && rp.has_depth_stencil &&
                                     ((rp.sample_count ? rp.sample_count : 1u) == 1u) &&
                                     (rp.depth_stencil.load_action == NM_LOAD_ACTION_CLEAR) &&
@@ -4750,7 +4760,7 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                                     (!has_sep_stencil ||
                                      sep_stencil.store_action == NM_STORE_ACTION_DONT_CARE);
                                 const bool a750_cleared_1mrt_loaded_depth_sysmem =
-                                    is_a750_chip && sA750Cleared1MrtLoadedDepthSysmem &&
+                                    smart_vsc_chip && sA750Cleared1MrtLoadedDepthSysmem &&
                                     (rp.color_count == 1u) && rp.has_depth_stencil &&
                                     (rp.colors[0].load_action == NM_LOAD_ACTION_CLEAR) &&
                                     (rp.colors[0].layout == NM_LAYOUT_UBWC_4) &&
@@ -4777,7 +4787,7 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                                     ((plan.total_tiles <= 4u && early_draw_count <= 2048u) ||
                                      (early_draw_count <= 8u));
                                 const bool a750_gmem_clear_ubwc =
-                                    is_a750_chip && !sDisableA750VscGmem &&
+                                    smart_vsc_chip && !sDisableA750VscGmem &&
                                     !a750_depth_only_shadow_sysmem &&
                                     has_tiled_or_ubwc && any_clear && !any_load &&
                                     indirect_ok_for_gmem && early_draw_count <= 4096u &&
@@ -4820,7 +4830,7 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                                       early_draw_count <= vsc_max_draws_limit(limits.chip_id) &&
                                       ((plan.total_tiles >= 2u && has_transient_depth &&
                                         early_draw_count >= 4u && early_draw_count <= 512u) ||
-                                       (is_a750_chip && !sDisableA750VscGmem &&
+                                       (smart_vsc_chip && !sDisableA750VscGmem &&
                                         !any_color_uses_cp_blit_store &&
                                         ((plan.total_tiles >= 3u && (early_draw_count >= 4u || keep_t3_3d_loaded) && (!any_load || keep_t3_3d_loaded)) ||
                                          (plan.total_tiles == 2u && early_draw_count >= 8u && (!any_load || keep_t2_loaded_mrt4)) ||
@@ -4840,7 +4850,7 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                                 // Upstream PR #64: early-demote multi-tile 3D depth passes (>=16 draws) and
                                 // multi-tile HDR float passes on A740 (when persistent, non-scissored, non-memoryless).
                                 const bool a740_hdr_or_heavy_depth =
-                                    !is_a750_chip && !a830_keep_clear_gmem && !has_scissor_cmd && (plan.total_tiles > 1u) &&
+                                    !smart_vsc_chip && !a830_keep_clear_gmem && !has_scissor_cmd && (plan.total_tiles > 1u) &&
                                     any_persistent_color && !has_transient_color && !has_memoryless_ds &&
                                     ((rp.has_depth_stencil && early_draw_count >= 16u) ||
                                      has_hdr_float_color);
@@ -4882,7 +4892,8 @@ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t b
                                        has_tiled_or_ubwc || has_stored_linear_color)));
                                 // The A810 follows the older A750 rule: its 256 KiB of tile space makes a 1080x2392
                                 // pass with depth dozens of tiles, each replaying every draw (no VSC binning on gen8 yet).
-                                if (a830_turnip_sysmem) {
+                                if ((a830_turnip_sysmem && !(a830_smart_vsc_gmem && keep_a750_vsc_transient)) ||
+                                    (a830_smart_vsc_gmem && (a750_depth_only_shadow_sysmem || a750_cleared_1mrt_loaded_depth_sysmem))) {
                                     rp.render_mode = NM_RENDER_MODE_SYSMEM;
                                 } else if ((((is_a750_chip &&
                                               (has_tiled_or_ubwc || plan.total_tiles > 1u || small_1tile_linear_2d)) ||

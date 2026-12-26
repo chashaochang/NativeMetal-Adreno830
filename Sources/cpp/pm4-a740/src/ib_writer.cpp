@@ -3393,6 +3393,10 @@ NmEmitStatus IbWriter::emit_ccu_cache_cntl(bool gmem) {
 
 NmEmitStatus IbWriter::emit_a750_vpc_attr_buf(bool gmem, bool already_both_threads) {
     if constexpr (kGen8) {
+        const int8_t want_mode = gmem ? 1 : 0;
+        if (!already_both_threads && limits_.emit_ib1_preamble && last_vpc_attr_gmem_ == want_mode) {
+            return NM_EMIT_OK;
+        }
         // Gen8 (Adreno 810/830): attribute, position and BV position buffers (Mesa emit_vpc_attr_buf<A8XX>).
         const bool a830 = is_a830();
         const uint32_t attr_sz = a830 ? (gmem ? NM_A830_GMEM_VPC_ATTR_SIZE : NM_A830_SYSMEM_VPC_ATTR_SIZE)
@@ -3435,6 +3439,9 @@ NmEmitStatus IbWriter::emit_a750_vpc_attr_buf(bool gmem, bool already_both_threa
         if (!already_both_threads) {
             const uint32_t br_only = br_thread_ctrl_word();
             st = emit_pkt7(CP_THREAD_CONTROL, &br_only, 1);
+        }
+        if (st == NM_EMIT_OK) {
+            last_vpc_attr_gmem_ = want_mode;
         }
         return st;
     }

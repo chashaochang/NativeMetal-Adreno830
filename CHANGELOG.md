@@ -2,7 +2,7 @@
 
 > 本文件记录 **NativeMetal · Adreno 830** 伴生仓相比上游基线的阶段演进、正确性修复、性能优化、Mesa 改动与构建工具补充。
 >
-> - **NativeMetal 上游基线**：[`UniXNU/NativeMetal`](https://github.com/UniXNU/NativeMetal) `9ab2d5afa41a32601cbdb9a6d870a22409c403e9`（目标 `bad4c04`，共 87 个提交，其中 Wave 4 `bad4c04` 暂未真机验证）
+> - **NativeMetal 上游基线**：[`UniXNU/NativeMetal`](https://github.com/UniXNU/NativeMetal) `9ab2d5afa41a32601cbdb9a6d870a22409c403e9`（目标 `4a61012`，共 89 个提交，Waves 4–6 已真机验证）
 > - **Mesa 上游基线**：[`Mesa` Freedreno / IR3](https://gitlab.freedesktop.org/mesa/mesa) `85fda3b36405bcaea8bffc64aa4f2651dc90770d`（22 个跟踪文件修改）
 > - **配套主仓**：[`chashaochang/nx789j-hackios`](https://github.com/chashaochang/nx789j-hackios)（基于 `GIT-LINCC/nx789j-hakios-ios26` `v76`）
 
@@ -42,12 +42,14 @@
 - **GPU Compute YCbCr 与白块修复（`a74f093`、`613e34c`）**：新增双平面 `420v`/`420f`/`x420`/`xf20` 计算着色器路径；渲染中切 compute 时强制 `STORE` 活跃颜色/深度/模板附件，消除相册视频角标白块；为全局 `/tmp/nm_prof_trigger` 增加按 `mtime` 单次触发防护。
 - **`backboardd` 异步策略收紧（`b9fae6b`、`a99cc7f`）**：保留离屏异步提交（`offscreenEnabled=true, extSurfaceEnabled=false`），消除无 `finishExternalUpdate` drain 钩子时的 `SwapEnd` 闪屏竞态。
 
-## 六、四波上游性能优化与稳定修复（`57963b1..bad4c04`）
+## 六、六波上游与 A830 性能优化及稳定修复（`57963b1..4a61012`）
 
 - **Wave 1（`57963b1`，`PR #114/#115/#96` + Gen 无关 `#95`）**：`air_cache.cpp` 快速 `stat` 并跳过 iOS `F_FULLFSYNC`、Seatbelt 安全目录排序；`nm_air_shader_clone` + `_airInFlight` 单飞合并，移除 3 并发编译上限；`Cargo.toml` 开启 `lto = "fat"`；`metal-plan` 256 槽 `recent` 缓存、无锁 `dc cvac`、单采样跳过 MSAA 预清。
 - **Wave 2（`dddb726`，`PR #100/#84/#92/#97`）**：`batch_builder.rs` 256 槽直接映射 L1 缓存与代际同步标记；`ib_writer.hpp` 热路径内联；`emitter.cpp` `pass_color_mask(rp)` 丢弃空颜色附件写入（防 SMMU 缺页/死机）；主设备无锁快缓存并消除逐 draw `NmV2DrawBundle` 栈清零。
 - **Wave 3（`b0e5dfa`，`PR #108` + `PR #78/#84` `ir3_pipeline`）**：计算内核虚拟 32 通道 SIMD-group 与物理波宽（64/128）修复（避免 `maxTotalThreadsPerThreadgroup` 缩水 2–4 倍）；IR3 新增 `idiv_const(32)`、`ior->iadd`、循环强度削减、4x 部分展开、`imul24`、SFU 下沉、零溢出回滚、`lower_fs_deriv_to_shfl_xor` 与 `loop_iv_strength_reduce` 支配修复；对 `>2500` 指令超大非计算着色器跳过克隆双编译。修订号升至 `v116` / `v39`（`air_cache` 格式维持 `v22`）。
-- **Wave 4（`bad4c04`，`PR #121/#122/#128` — 暂未真机验证）**：合入 `PR #128`（iOS `com.apple.<progname>`、`com.apple.metalfe` 及按 euid 隔离 `/var/tmp` 着色器缓存）、`PR #121` Parts 2–3（`opt_loop_strength_reduction` 标量通道 0 累乘与 `mark_nonuniform_bindless_accesses` `nir_progress`）、`PR #122`（计算 workgroup barrier 驻留可行性检查去 `exit(1)` + wave-pair 上报 + `_dispatchInternalWithGrid:` 派发保护），修订号升至 `v40`。已完成离线编译、实签与依赖审计（`16,206,416 B`、`LC_CODE_SIGNATURE 0xFADE0CC0`、9 项标准苹果依赖 `0` `PrivateFrameworks`），暂未部署真机验证。
+- **Wave 4（`bad4c04`，`PR #121/#122/#128` — 已随 `4a61012` 真机验证）**：合入 `PR #128`（iOS `com.apple.<progname>`、`com.apple.metalfe` 及按 euid 隔离 `/var/tmp` 着色器缓存）、`PR #121` Parts 2–3（`opt_loop_strength_reduction` 标量通道 0 累乘与 `mark_nonuniform_bindless_accesses` `nir_progress`）、`PR #122`（计算 workgroup barrier 驻留可行性检查去 `exit(1)` + wave-pair 上报 + `_dispatchInternalWithGrid:` 派发保护），修订号升至 `v40`。
+- **Wave 5（`faf0ca6`，`PR #124/#126` 净差）**：`ir3_pipeline.cpp` 跳过无变化的 `pre_hoist_nir`、`try_mid_budget`、`pre_global_ir3_nir` 重试克隆，缩短着色器编译耗时。
+- **Wave 6（`4a61012` — 已真机验证）**：① `ib_writer.cpp` 补齐 Gen8 `last_vpc_attr_gmem_` 状态缓存；② `descriptors_a740.cpp` 全 5 条描述符打包路径在 `kDescGen8` 下编译期直出 A8XX；③ `NativeAdrenoMetalV2.mm` 修复 `nm_v2_sync_ycbcr_iosurface_tex()` 回退 CPU 写回竞态；④ 新增 4 项默认关（`0`）的 Tier-B A/B 热开关（`NM_A830_TILED_MIPS`、`NM_A830_SMART_VSC_GMEM`、`NM_A830_STORAGE_UBWC`、`NM_A830_SMALL_CS_TILE63`）；⑤ 新增 `cpp/pm4-a740/tests/test_a830_wave6_opt_host.cpp`（ASan+UBSan `2,149` 组逐比特一致）。真机部署（`16,206,416 B`、`cksum 2042335230 16206416`、`pre_flt=0 iocoher=1 sp=0 storm=0`、电池页与相机界面核验通过、0 崩溃）。
 - 实测（Waves 1–3 `b0e5dfa`）：Rust 宿主单测 136/136 通过，`NativeAdrenoMetal`（`16,206,416 B`）Stage 3 Test1–Test6 全过（`FAULTS_AFTER=0`），用户反馈《王者荣耀》10 多分钟掉电由约 `10%` 降至约 `7%`。
 
 ## 七、Mesa 22 文件改动、构建工具与许可声明
