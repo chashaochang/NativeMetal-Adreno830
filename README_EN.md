@@ -14,6 +14,7 @@ Built on [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal) (`9ab2d5a`)
 
 ## Recent Updates
 
+- **2026-12-29 (Wave 8 `061ff44` — live-verified on device)**: Ported upstream PR `#152` (bounded in-process `NMV2AirMemCache` IR3 LRU cache: 512 entries / 16 MiB for strict sandboxed processes) and PR `#149` (`metal-plan` `O(1)` pass hoist first-slot table, narrow Clean-state cache maintenance, and schema `visibility_flags::NO_CPU_MAP = 1 << 7`). `metal-plan` `56/56` PASS; live device `16,279,088 B` (`cksum 3365659286 16279088`, shared inode `6166953`) passed Stage-3 `Test1..Test6`, `FAULTS_AFTER=0 (delta=0)`, `ZERO_IPS`.
 - **2026-12-28 (Wave 7A/7B/7C `0199bfb` — live-verified on device)**: Wave 7A (`2a6c77c`, PR `#137`) adds unified Seatbelt `air-v3` shader cache and persistent `pso-v1` Render PSO cache (`NativeMetalPsoCache.hpp` + `test_air_cache.cpp`). Wave 7B (`4b5590b`, PR `#137`) ports Camera/AIR upgrades (LUT budget, float atomics, `imageblock`, `shuffle_and_fill`, `block_read`). Wave 7C (`0199bfb`, PR `#145` part 1) protects live externally held UBWC4 companion publishers from `1.5 s` TTL / memory-pressure / LRU eviction, raises non-WindowServer idle budget to `256 MiB`, and clamps expiry scan deadlines. Live-verified on device via Stage-3 `Test1..Test6`, `FAULTS_AFTER=0`, 0 crashes.
 - **2026-12-25 (Waves 5–6 `4a61012` — live-verified on device)**: Wave 5 (`faf0ca6`, PR `#124/#126` net diff) skips no-op `pre_hoist_nir`/`try_mid_budget`/`pre_global_ir3_nir` retry clones in `air-to-nir`. Wave 6 (`4a61012`) emits Gen8 A8XX descriptors directly in `descriptors_a740.cpp`, caches Gen8 `VPC_ATTR_BUF` state in `ib_writer.cpp`, fixes the YCbCr CPU fallback drain race in `NativeAdrenoMetalV2.mm`, adds 4 default-OFF Tier-B A/B env toggles (`NM_A830_TILED_MIPS`, `NM_A830_SMART_VSC_GMEM`, `NM_A830_STORAGE_UBWC`, `NM_A830_SMALL_CS_TILE63`), and includes `test_a830_wave6_opt_host.cpp` (2,149 bit-exact cases). Waves 4–6 (`4a61012`) are now **live-verified on device** (`pre_flt=0 iocoher=1 sp=0 storm=0`, Battery & Camera UI verified, 0 crashes).
 - **2026-12-25 (Wave 4 `bad4c04` — now included & live-verified in `4a61012`)**: Ported upstream PR `#128` (per-euid `/var/tmp` shader cache & `com.apple.metalfe` naming on iOS), `#121` Parts 2–3 (`opt_loop_strength_reduction` scalar lane-0 products & `mark_nonuniform_bindless_accesses` `nir_progress`), and `#122` (infeasible compute barrier residency check without `exit(1)` plus dispatch guard); cache revision bumped to `v40`.
@@ -40,10 +41,10 @@ Full technical log: [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Changes From Upstream
 
-92 commits from `UniXNU/NativeMetal` `9ab2d5afa41a32601cbdb9a6d870a22409c403e9` to `0199bfb` (details in [`CHANGELOG.md`](CHANGELOG.md)):
+93 commits from `UniXNU/NativeMetal` `9ab2d5afa41a32601cbdb9a6d870a22409c403e9` to `061ff44` (details in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **Inherited Gen8 / A810 base (40 commits, `a3918f1..a238115`)**: `asteroids-a810` bring-up, `air-to-nir` lowering, queue priority plumbing, and `MTLBinaryArchive`.
-- **Adreno 830 changes (52 commits, `c9dc6a2..0199bfb`)**:
+- **Adreno 830 changes (53 commits, `c9dc6a2..061ff44`)**:
   - Enabled Adreno 830 (`0x44050001`) with 12 MiB GMEM, multi-CCU PM4/GMEM layout, `RedwoodGPU` transport, ASTC / `TILE6_3` D/S / arg encoder / YCbCr fixes, and dedicated `wait_fence` connections.
   - Added `CACHED_COHERENT`, `SYSMEM` generic clears, coalesced G1/G2/G3 single-WFI barriers, hardware LRZ, Gen8 HW-VSC / AppEx, UBWC4, `XR10` formats, and 7-bit `branchstack=127` (Liquid Glass).
   - Fixed rotated `IOSurface` (`rot=3`) shader reads binding the logical buffer; added bi-planar `420v`/`420f`/`x420`/`xf20` compute YCbCr and `16x17` LDS transpose; forced attachment `STORE` on mid-pass compute splits (fixes Photos video badge white blocks).

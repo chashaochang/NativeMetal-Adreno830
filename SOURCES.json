@@ -234,8 +234,8 @@
       ]
     },
     "Sources/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm": {
-      "sha256": "00612661d450285627e0c2273b026b3bedbf94a6ee2e1e4974ae2767a60dadc6",
-      "source": "NativeMetal@0199bfb/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm"
+      "sha256": "01516f9765c06924aaec1a4d43a85cbf0f57e3e4d6e93f86fbc3561149496c73",
+      "source": "NativeMetal@061ff44/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm"
     },
     "Sources/objc/NativeAdrenoMetalV2/NativeMetalPsoCache.hpp": {
       "sha256": "b5ac2117841c45e570f41702132415b2617f2690023491fc8f373d4bffc3ce47",
@@ -282,12 +282,8 @@
       ]
     },
     "Sources/rust/metal-plan/src/batch_builder.rs": {
-      "before_edit_sha256": "7d23eec313caaae6e8b45a4557635e69549f6fe99009e253855bc624f5cd9117",
-      "sha256": "b2325675c88cc26f62b3ce5f96ef7d4277775443782e620d43440b165e56790e",
-      "source": "NativeMetal@b0e5dfafe85d7f32fc90022eebe6b57ca59a24a2/rust/metal-plan/src/batch_builder.rs",
-      "spdx_mentions": [
-        "BSD-2-Clause-Patent"
-      ]
+      "sha256": "340646c6eef80a666d14cffa07fb3e99c51f46a0573647dda329434456a303d0",
+      "source": "NativeMetal@061ff44/rust/metal-plan/src/batch_builder.rs"
     },
     "Sources/rust/metal-plan/src/layout.rs": {
       "sha256": "256b1ad8634e4ded491b42005c3ee4339b8224bf2c3464c889b13ebc16bf69d4",
@@ -312,11 +308,8 @@
       ]
     },
     "Sources/rust/metal-plan/src/sync.rs": {
-      "sha256": "cf062bf0830594dea85e609ab14e6197f5bb118988feef8e703640c295710c82",
-      "source": "NativeMetal@613e34c8ad63e5735a767e51fcd8d2e9529e0f8f/rust/metal-plan/src/sync.rs",
-      "spdx_mentions": [
-        "BSD-2-Clause-Patent"
-      ]
+      "sha256": "55435ec935b3a58eea27fdf0f5e0fa7bc1b2fd1df90a91a79279c0159f2567f6",
+      "source": "NativeMetal@061ff44/rust/metal-plan/src/sync.rs"
     },
     "Sources/rust/native-metal-v2-ffi/src/lib.rs": {
       "before_edit_sha256": "d09449e7b219e197eca254da9989c58d3fb7caa235aa8cb8457a58648294dfed",
@@ -334,11 +327,8 @@
       ]
     },
     "Sources/schema/rust/src/resource.rs": {
-      "sha256": "a140f01d078d61f413a22a1e8a6f10d8e64fe6bc9cdcbafdbae1bb30ce399901",
-      "source": "NativeMetal@613e34c8ad63e5735a767e51fcd8d2e9529e0f8f/schema/rust/src/resource.rs",
-      "spdx_mentions": [
-        "BSD-2-Clause-Patent"
-      ]
+      "sha256": "a6285bce531b9f9232ef1c11fc9bfaff24cb6d2b4f319c2dcf37df5a8a956150",
+      "source": "NativeMetal@061ff44/schema/rust/src/resource.rs"
     },
     "Sources/tools/build_ios_bundle.py": {
       "sha256": "91811c14dff6c9e2a7baf9548d281fd42cd4572272c18b957bb2f435a88f0b2d",
@@ -389,8 +379,8 @@
       ]
     },
     "patches/NativeMetal.patch": {
-      "sha256": "afe357378cc41eaddc6189c71c147aa8f63e91d1a60ff0e49ef9bacacf922a7b",
-      "source": "git diff 9ab2d5a..0199bfb"
+      "sha256": "85ef24746fef75c8a2e90f81aff20772d8a831b448801de4d95cbe3417ccbaf8",
+      "source": "git diff 9ab2d5a..061ff44"
     },
     "patches/README.md": {
       "before_edit_sha256": "413ccb51ebeeb69c9d93277f47f885ee91e8297c034aea2c57c397c7bacc4dda",
@@ -398,7 +388,7 @@
       "source": "graphics-review/README.md"
     },
     "patches/inventory.json": {
-      "sha256": "8c93d5672af1e1ddd4eb8e5fac8ffeb8ceab12b9c28e6eb503c25046e340281e",
+      "sha256": "6571e7d19bc5fa274da2177b19aaa9ade14ac75b11aa4e90f807b02304c30be2",
       "source": "regenerated inventory"
     },
     "patches/shaders/build_headers.py": {

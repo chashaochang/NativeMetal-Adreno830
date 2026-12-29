@@ -14,6 +14,7 @@
 
 ## 更新说明
 
+- **2026-12-29（Wave 8 `061ff44` — 已真机验证）**：合入上游 PR `#152`（进程内有界 `NMV2AirMemCache` IR3 LRU 缓存：512 条目 / 16 MiB，避免沙盒进程重复冷编译）与 PR `#149`（`metal-plan` `O(1)` pass hoist 首槽表、收窄 Clean 态缓存维护并同步 schema `visibility_flags::NO_CPU_MAP = 1 << 7`）。`metal-plan` `56/56` 通过，真机 `16,279,088 B`（`cksum 3365659286 16279088`、shared inode `6166953`）隔离门禁 `Test1..Test6` 全 `PASS`、`FAULTS_AFTER=0 (delta=0)`、`ZERO_IPS`。
 - **2026-12-28（Wave 7A/7B/7C `0199bfb` — 已真机验证）**：Wave 7A（`2a6c77c`，PR `#137`）引入统一 Seatbelt `air-v3` 着色器缓存与持久化 `pso-v1` Render PSO 缓存（新增 `NativeMetalPsoCache.hpp` 与 `test_air_cache.cpp`）；Wave 7B（`4b5590b`，PR `#137`）合入 Camera/AIR 升级（LUT 预算、浮点原子、`imageblock`、`shuffle_and_fill`、`block_read`）；Wave 7C（`0199bfb`，PR `#145` 第一部分）保护外部持有中的 UBWC4 companion publisher 不被 `1.5 s` TTL / 内存压力 / LRU 提前驱逐，并将非 WindowServer 空闲预算提升至 `256 MiB`、钳位过期扫表 deadline 防止 0 ms 空转。已真机通过 Stage-3 `Test1..Test6`、`FAULTS_AFTER=0`、0 崩溃。
 - **2026-12-25（Waves 5–6 `4a61012` — 已真机验证）**：Wave 5（`faf0ca6`，PR `#124/#126` 净差）在 `air-to-nir` 跳过无变化的 `pre_hoist_nir`/`try_mid_budget`/`pre_global_ir3_nir` 重试克隆；Wave 6（`4a61012`）在 `descriptors_a740.cpp` 编译期直出 Gen8 A8XX 描述符、在 `ib_writer.cpp` 补齐 Gen8 `VPC_ATTR_BUF` 状态缓存、在 `NativeAdrenoMetalV2.mm` 修复 YCbCr 回退 CPU 写回竞态、新增 4 项默认关闭的 Tier-B A/B 环境变量开关（`NM_A830_TILED_MIPS`、`NM_A830_SMART_VSC_GMEM`、`NM_A830_STORAGE_UBWC`、`NM_A830_SMALL_CS_TILE63`），并附 `test_a830_wave6_opt_host.cpp`（2,149 组逐比特一致）。Waves 4–6（`4a61012`）已**真机验证通过**（`pre_flt=0 iocoher=1 sp=0 storm=0`，电池页与相机界面正常，0 崩溃）。
 - **2026-12-25（Wave 4 `bad4c04` — 已包含于 `4a61012` 并真机验证）**：合入上游 PR `#128`（iOS 按 euid 隔离 `/var/tmp` 着色器缓存与 `com.apple.metalfe` 命名）、`#121` Parts 2–3（IR3 循环强度削减标量通道 0 累乘、`mark_nonuniform_bindless_accesses` `nir_progress`）与 `#122`（计算 workgroup barrier 驻留可行性检查去 `exit(1)` 与派发保护），着色器缓存修订升至 `v40`。
@@ -40,10 +41,10 @@
 
 ## 相对上游改了什么
 
-从 `UniXNU/NativeMetal` `9ab2d5afa41a32601cbdb9a6d870a22409c403e9` 到 `0199bfb` 一共 92 个提交（详细记录在 [`CHANGELOG.md`](CHANGELOG.md)）：
+从 `UniXNU/NativeMetal` `9ab2d5afa41a32601cbdb9a6d870a22409c403e9` 到 `061ff44` 一共 93 个提交（详细记录在 [`CHANGELOG.md`](CHANGELOG.md)）：
 
 - **继承上游 Gen8 / A810 基础（40 个提交，`a3918f1..a238115`）**：`asteroids-a810` 早期路径、`air-to-nir` lowering、队列优先级和 `MTLBinaryArchive`。
-- **Adreno 830 改动（52 个提交，`c9dc6a2..0199bfb`）**：
+- **Adreno 830 改动（53 个提交，`c9dc6a2..061ff44`）**：
   - 打开 Adreno 830（`0x44050001`）和 12 MiB GMEM，适配多 CCU PM4/GMEM 布局与 `RedwoodGPU` 传输，修 ASTC、`TILE6_3` D/S、arg encoder、YCbCr 和独立 `wait_fence` 连接。
   - 加 `CACHED_COHERENT`、`SYSMEM` clear、合并 G1/G2/G3 单 WFI 屏障、硬件 LRZ、Gen8 HW-VSC / AppEx、UBWC4、`XR10` 格式和 7-bit `branchstack=127`（Liquid Glass 模糊）。
   - 修横屏 `rot=3` 旋转 `IOSurface` 错绑逻辑缓冲区问题；加双平面 `420v`/`420f`/`x420`/`xf20` Compute 转换和 `16x17` LDS 转置；渲染中切 compute 强制 `STORE` 附件，解决相册视频角标白块。
