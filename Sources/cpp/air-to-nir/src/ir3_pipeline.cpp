@@ -4574,7 +4574,7 @@ bool run_frontend_nir_passes(nir_shader *nir, std::string &budget_err,
             nir_opt_combine_stores(nir, nir_var_function_temp);
             nir_lower_vars_to_ssa(nir);
             nir_remove_dead_variables(nir, nir_var_function_temp, nullptr);
-            for (int iter = 0; iter < 4; ++iter) {
+            for (int iter = 0; iter < 8; ++iter) {
                 mark_loop_cache_update_ifs_dont_flatten(nir);
                 bool progress = false;
                 progress |= nir_opt_copy_prop(nir);
@@ -9796,6 +9796,33 @@ LoweringResult compile_air_entry_to_ir3(void *mesa_ir3_compiler,
         res.status = NM_AIR_ERR_IR3_COMPILE_FAILED;
         res.error_detail = std::move(budget_err);
         return res;
+    }
+
+    // Lower floating-point atomics (fadd/fmin/fmax on SSBO/global/shared/bindless image) via
+    // Mesa's standard IEEE-754 CAS loop (`nir_lower_atomics`), since Adreno A6xx/A7xx/A8xx IR3
+    // only provides native integer atomics + cmpxchg.
+    {
+        auto adreno_supports_atomic = [](const nir_instr *instr, const void *) -> bool {
+            if (instr->type != nir_instr_type_intrinsic) return true;
+            const nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+            switch (intr->intrinsic) {
+                case nir_intrinsic_ssbo_atomic:
+                case nir_intrinsic_global_atomic:
+                case nir_intrinsic_shared_atomic:
+                case nir_intrinsic_bindless_image_atomic: {
+                    const nir_atomic_op aop = nir_intrinsic_atomic_op(intr);
+                    return aop != nir_atomic_op_fadd &&
+                           aop != nir_atomic_op_fmin &&
+                           aop != nir_atomic_op_fmax;
+                }
+                default:
+                    return true;
+            }
+        };
+        if (nir_lower_atomics(nir, adreno_supports_atomic)) {
+            nir_opt_copy_prop(nir);
+            nir_opt_dce(nir);
+        }
     }
 
     // AIR lowering has resolved overrides and required sizes per dimension.

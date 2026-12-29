@@ -51,11 +51,8 @@
       "source": "NativeMetal@b0e5dfafe85d7f32fc90022eebe6b57ca59a24a2/Cargo.toml"
     },
     "Sources/cpp/air-to-nir/include/air_to_nir/air_cache_cabi.h": {
-      "sha256": "9d859346e5f7c8bb0758200c670f20044689d175068bcc473dedb90027eaa214",
-      "source": "NativeMetal@613e34c8ad63e5735a767e51fcd8d2e9529e0f8f/cpp/air-to-nir/include/air_to_nir/air_cache_cabi.h",
-      "spdx_mentions": [
-        "BSD-2-Clause-Patent "
-      ]
+      "sha256": "bc16cc8eaf1fbc7835857d48653d11df1f5a499f0ff532c0c0824a79e4ccdabe",
+      "source": "NativeMetal@0199bfb/cpp/air-to-nir/include/air_to_nir/air_cache_cabi.h"
     },
     "Sources/cpp/air-to-nir/include/air_to_nir/air_module.hpp": {
       "sha256": "5920ec9104a1cb5198bd2e2574c32e88fdefb7038d026b58a4be77d207fc2bad",
@@ -65,12 +62,8 @@
       ]
     },
     "Sources/cpp/air-to-nir/include/air_to_nir/air_to_nir.hpp": {
-      "before_edit_sha256": "07fa1223cda62283dd1e89053d7e04cbdcb209d7be8468b37b65016645ace4f8",
-      "sha256": "8dc759dde3bb51111c309cf5b7afff3eb66fdfdd972317e0a4d027be1714f184",
-      "source": "NativeMetal@b0e5dfafe85d7f32fc90022eebe6b57ca59a24a2/cpp/air-to-nir/include/air_to_nir/air_to_nir.hpp",
-      "spdx_mentions": [
-        "BSD-2-Clause-Patent"
-      ]
+      "sha256": "ebc1a54d98e4717296c63302faf13a343709b49f3440936e2cbfafdf81bcf449",
+      "source": "NativeMetal@0199bfb/cpp/air-to-nir/include/air_to_nir/air_to_nir.hpp"
     },
     "Sources/cpp/air-to-nir/include/air_to_nir/air_to_nir_cabi.h": {
       "before_edit_sha256": "35a1e0fff5f686ab06d05ce1f5e9c1e4e7e04dacc45e7328b157a6c55be43923",
@@ -81,12 +74,12 @@
       ]
     },
     "Sources/cpp/air-to-nir/src/air_cache.cpp": {
-      "before_edit_sha256": "bf9001003212b071647799b01702e1ba1c64e8cb12cc851221a9675113ae1ecd",
-      "sha256": "21ae547b6460e89511b3979d5c091c4784677f84723bb6b9e6cfb8390d59b35d",
-      "source": "NativeMetal@b0e5dfafe85d7f32fc90022eebe6b57ca59a24a2/cpp/air-to-nir/src/air_cache.cpp",
-      "spdx_mentions": [
-        "BSD-2-Clause-Patent"
-      ]
+      "sha256": "6411ec6ad21ad57671cdffce90643431067904f2eb4b4d38950310f794fdc2dd",
+      "source": "NativeMetal@0199bfb/cpp/air-to-nir/src/air_cache.cpp"
+    },
+    "Sources/cpp/air-to-nir/src/air_imageblock.inc": {
+      "sha256": "f1c2f2d01895539e4ce02d99bd0da9a8577db364ef893dd8acb237d1f4efed95",
+      "source": "NativeMetal@0199bfb/cpp/air-to-nir/src/air_imageblock.inc"
     },
     "Sources/cpp/air-to-nir/src/air_metadata.cpp": {
       "sha256": "f52743bf8d9a289e03bc109cd9ec59d2d6ff529308a04a5541e568bf9f10c5b8",
@@ -96,12 +89,8 @@
       ]
     },
     "Sources/cpp/air-to-nir/src/air_to_nir.cpp": {
-      "before_edit_sha256": "32ec8e207313d4e4c07e4051710af9a459c02d34099f0052635c9092a9c16fd3",
-      "sha256": "f0da8beb9b8a93651796924c5d5d8073dce4d4f9bc120fd9711e8d5a0f5f3790",
-      "source": "NativeMetal@b0e5dfafe85d7f32fc90022eebe6b57ca59a24a2/cpp/air-to-nir/src/air_to_nir.cpp",
-      "spdx_mentions": [
-        "BSD-2-Clause-Patent"
-      ]
+      "sha256": "fb1e9d5d4b7f9b2788511f175cfb98112a0ec065c6a6357aa296fedac540be57",
+      "source": "NativeMetal@0199bfb/cpp/air-to-nir/src/air_to_nir.cpp"
     },
     "Sources/cpp/air-to-nir/src/air_to_nir_cabi.cpp": {
       "before_edit_sha256": "7cc97d0f844e4e434ae2af8e76f45d523da81d891fa60bb2f02190092f50103f",
@@ -112,20 +101,12 @@
       ]
     },
     "Sources/cpp/air-to-nir/src/ir3_pipeline.cpp": {
-      "before_edit_sha256": "d425965719ead8fd40a009b0632f0d149a5fbf4e2834cf0bbf62f8832092b06d",
-      "sha256": "263bfec133385f44a2b4c3ccb770d39ba23071acedbecfbd81e9de3c076a06d8",
-      "source": "NativeMetal@4a61012222b61fe0fb992b48aac7f54b4ae23088/cpp/air-to-nir/src/ir3_pipeline.cpp",
-      "spdx_mentions": [
-        "BSD-2-Clause-Patent",
-        "MIT "
-      ]
+      "sha256": "bb26748b2a15ed5c7f6773c30751411a36b35fe549e4cbb1294539709f507957",
+      "source": "NativeMetal@0199bfb/cpp/air-to-nir/src/ir3_pipeline.cpp"
     },
     "Sources/cpp/air-to-nir/tests/test_air_cache.cpp": {
-      "sha256": "5f5e365a00e5d50403f38a3bec3ff08aafba547e64b173ecb58e5309df7f0c86",
-      "source": "NativeMetal@b0e5dfafe85d7f32fc90022eebe6b57ca59a24a2/cpp/air-to-nir/tests/test_air_cache.cpp",
-      "spdx_mentions": [
-        "BSD-2-Clause-Patent"
-      ]
+      "sha256": "33f90c54b062b2cc78b93849b0a6493165cdb4c6b732ff34e071b5cbe5d2ff82",
+      "source": "NativeMetal@0199bfb/cpp/air-to-nir/tests/test_air_cache.cpp"
     },
     "Sources/cpp/air-to-nir/tests/test_air_v6_unit.cpp": {
       "sha256": "57127915604da44c884b601f571ebbc8df517348df46235bfd6d7440d83a90ae",
@@ -253,14 +234,12 @@
       ]
     },
     "Sources/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm": {
-      "before_edit_sha256": "a55557abd818e7766c1a8e29507ce2038d61b656f5fca01f82ea59ed44743d8e",
-      "sha256": "1b35baf46ace30f98de8fd6c6ae2ca10c49dda8b2d960c8819d4cc17350be27b",
-      "source": "NativeMetal@4a61012222b61fe0fb992b48aac7f54b4ae23088/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm",
-      "spdx_mentions": [
-        "BSD-2-Clause-Patent",
-        "MIT ",
-        "MIT."
-      ]
+      "sha256": "00612661d450285627e0c2273b026b3bedbf94a6ee2e1e4974ae2767a60dadc6",
+      "source": "NativeMetal@0199bfb/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm"
+    },
+    "Sources/objc/NativeAdrenoMetalV2/NativeMetalPsoCache.hpp": {
+      "sha256": "b5ac2117841c45e570f41702132415b2617f2690023491fc8f373d4bffc3ce47",
+      "source": "NativeMetal@0199bfb/objc/NativeAdrenoMetalV2/NativeMetalPsoCache.hpp"
     },
     "Sources/objc/NativeAdrenoMetalV2/NativeMetalV2FFI.h": {
       "sha256": "7c7b2a24f3b5ee292d6fef32e390cf2e70e4b280b485fb6777978405a6dca31a",
@@ -410,14 +389,8 @@
       ]
     },
     "patches/NativeMetal.patch": {
-      "before_edit_sha256": "48296c1d5869d6544a9d7d3f01fe43ebbfd4e41864032c6b86584e5578af8dbf",
-      "sha256": "49036e40a0ffd3327604c92ae7b87e569dcfff81f5554cb7ec2632e64af5e71c",
-      "source": "graphics-review/NativeMetal.patch",
-      "spdx_mentions": [
-        "BSD-2-Clause-Patent",
-        "MIT",
-        "MIT "
-      ]
+      "sha256": "afe357378cc41eaddc6189c71c147aa8f63e91d1a60ff0e49ef9bacacf922a7b",
+      "source": "git diff 9ab2d5a..0199bfb"
     },
     "patches/README.md": {
       "before_edit_sha256": "413ccb51ebeeb69c9d93277f47f885ee91e8297c034aea2c57c397c7bacc4dda",
@@ -425,9 +398,8 @@
       "source": "graphics-review/README.md"
     },
     "patches/inventory.json": {
-      "before_edit_sha256": "d079a67ee80ac3b905f3761e9e0000f250ee8b725b86a568b70d2233d24e459e",
-      "sha256": "f76dfdfa3495b3d27d1d9c2b5d5f5345824aa81a0c6308c95e8882eed2fe19a3",
-      "source": "graphics-review"
+      "sha256": "8c93d5672af1e1ddd4eb8e5fac8ffeb8ceab12b9c28e6eb503c25046e340281e",
+      "source": "regenerated inventory"
     },
     "patches/shaders/build_headers.py": {
       "sha256": "fc8a6cc331553a9671e37e0cc6150bc489cbfc38ddecb2060d29a9a563e48601",

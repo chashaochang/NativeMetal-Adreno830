@@ -171,8 +171,8 @@ inline uint32_t encode_air_fc_type_str(const std::string &raw) {
 // before post-lowering optimization and before ir3_shader_from_nir / ir3_ra / ir3_spill.
 // Compute kernels (e.g. MXI astc_enc_4x4/8x8) heavily spill under ir3_ra and spike multi-GiB
 // spill matrices when blocks * defs exceeds these tight limits.
-inline constexpr uint64_t kIr3PreFinalizeBlockDefLimit = 128000000ull;
-inline constexpr uint64_t kIr3PostFinalizeBlockDefLimit = 67108864ull;
+inline constexpr uint64_t kIr3PreFinalizeBlockDefLimit = 384000000ull;
+inline constexpr uint64_t kIr3PostFinalizeBlockDefLimit = 256000000ull;
 // Graphics uber-shaders (e.g. QuartzCore WindowServer fixed_frag_lph_cph with fc_generic=1:
 // pre-finalize 4699*31625 = 148.6M, post-finalize 3085*25976 = 80.1M, peak RSS 462 MiB) have
 // mutually exclusive branches with low register pressure and compile cleanly without spill OOM.

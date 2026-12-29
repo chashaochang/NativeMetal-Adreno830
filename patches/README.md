@@ -4,7 +4,7 @@
 
 | 组件 | 固定基线 | 额外输入 |
 | --- | --- | --- |
-| UniXNU/NativeMetal | `9ab2d5afa41a32601cbdb9a6d870a22409c403e9` | 到本地 `4a61012222b61fe0fb992b48aac7f54b4ae23088` 共 89 个提交（Waves 4–6 已真机验证）。49 个文件由补丁恢复，另 2 个头文件从源码生成 |
+| UniXNU/NativeMetal | `9ab2d5afa41a32601cbdb9a6d870a22409c403e9` | 到本地 `0199bfbb5031d6d313ff27e206a6fb3eec4682ce` 共 92 个提交（Waves 4–7C 已真机验证）。补丁包含全部 A830 改动，另 2 个头文件从源码生成 |
 | Mesa | `85fda3b36405bcaea8bffc64aa4f2651dc90770d` | 此版本对应树 `b72ff1eb2138026ed6aba524770899faabf7d7c8`。开发版另有 22 个跟踪文件的本地修改 |
 | LLVM | `llvm-as 17.0.6` | 旋转和两种 YCbCr 转换的 LLVM IR 源码。模块中的 source_filename 保留原始逻辑文件名，生成器不写这些路径 |
 

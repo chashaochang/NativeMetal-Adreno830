@@ -89,7 +89,7 @@
     "Mesa-license.rst": "0d1a0472ecc81830e75c20d59b0ea02841e3db21255e0ebad97ab682c54d6615",
     "Mesa.patch": "f05ded9cbf1d31ed1100430c7f7d25fefb90cf70ad4b79d52b327dfb4a5a832d",
     "NativeMetal.LICENSE": "5b1d3d911103cb0f41641ec0964c5ac1f7e229f57aa072b6ac38bae913a1307b",
-    "NativeMetal.patch": "49036e40a0ffd3327604c92ae7b87e569dcfff81f5554cb7ec2632e64af5e71c",
+    "NativeMetal.patch": "afe357378cc41eaddc6189c71c147aa8f63e91d1a60ff0e49ef9bacacf922a7b",
     "README.md": "2751b4e1d64563c38b1ea06bfbc25db43b1db19df7a19e17895cdf8aa8bebc9f",
     "shaders/build_headers.py": "fc8a6cc331553a9671e37e0cc6150bc489cbfc38ddecb2060d29a9a563e48601",
     "shaders/rotate_surface.ll": "0b3dfaeaa91d63305b8603d0a9e4cbb9460febb09a6a7e88ce53c79aefa3ca8b",

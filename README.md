@@ -14,6 +14,7 @@
 
 ## 更新说明
 
+- **2026-12-28（Wave 7A/7B/7C `0199bfb` — 已真机验证）**：Wave 7A（`2a6c77c`，PR `#137`）引入统一 Seatbelt `air-v3` 着色器缓存与持久化 `pso-v1` Render PSO 缓存（新增 `NativeMetalPsoCache.hpp` 与 `test_air_cache.cpp`）；Wave 7B（`4b5590b`，PR `#137`）合入 Camera/AIR 升级（LUT 预算、浮点原子、`imageblock`、`shuffle_and_fill`、`block_read`）；Wave 7C（`0199bfb`，PR `#145` 第一部分）保护外部持有中的 UBWC4 companion publisher 不被 `1.5 s` TTL / 内存压力 / LRU 提前驱逐，并将非 WindowServer 空闲预算提升至 `256 MiB`、钳位过期扫表 deadline 防止 0 ms 空转。已真机通过 Stage-3 `Test1..Test6`、`FAULTS_AFTER=0`、0 崩溃。
 - **2026-12-25（Waves 5–6 `4a61012` — 已真机验证）**：Wave 5（`faf0ca6`，PR `#124/#126` 净差）在 `air-to-nir` 跳过无变化的 `pre_hoist_nir`/`try_mid_budget`/`pre_global_ir3_nir` 重试克隆；Wave 6（`4a61012`）在 `descriptors_a740.cpp` 编译期直出 Gen8 A8XX 描述符、在 `ib_writer.cpp` 补齐 Gen8 `VPC_ATTR_BUF` 状态缓存、在 `NativeAdrenoMetalV2.mm` 修复 YCbCr 回退 CPU 写回竞态、新增 4 项默认关闭的 Tier-B A/B 环境变量开关（`NM_A830_TILED_MIPS`、`NM_A830_SMART_VSC_GMEM`、`NM_A830_STORAGE_UBWC`、`NM_A830_SMALL_CS_TILE63`），并附 `test_a830_wave6_opt_host.cpp`（2,149 组逐比特一致）。Waves 4–6（`4a61012`）已**真机验证通过**（`pre_flt=0 iocoher=1 sp=0 storm=0`，电池页与相机界面正常，0 崩溃）。
 - **2026-12-25（Wave 4 `bad4c04` — 已包含于 `4a61012` 并真机验证）**：合入上游 PR `#128`（iOS 按 euid 隔离 `/var/tmp` 着色器缓存与 `com.apple.metalfe` 命名）、`#121` Parts 2–3（IR3 循环强度削减标量通道 0 累乘、`mark_nonuniform_bindless_accesses` `nir_progress`）与 `#122`（计算 workgroup barrier 驻留可行性检查去 `exit(1)` 与派发保护），着色器缓存修订升至 `v40`。
 - **2026-12-25（Waves 1–3 `b0e5dfa` — 已真机验证）**：合入 PR `#114/#115/#96/#95/#100/#84/#92/#97/#108/#78`，并发编译去上限、单飞合并、`lto = "fat"`、`batch_builder` L1、空颜色附件丢弃、计算 SIMD32 与 IR3 优化（《王者荣耀》10 多分钟掉电约 `10% -> 7%`）。
@@ -39,14 +40,14 @@
 
 ## 相对上游改了什么
 
-从 `UniXNU/NativeMetal` `9ab2d5afa41a32601cbdb9a6d870a22409c403e9` 到 `4a61012` 一共 89 个提交（详细记录在 [`CHANGELOG.md`](CHANGELOG.md)）：
+从 `UniXNU/NativeMetal` `9ab2d5afa41a32601cbdb9a6d870a22409c403e9` 到 `0199bfb` 一共 92 个提交（详细记录在 [`CHANGELOG.md`](CHANGELOG.md)）：
 
 - **继承上游 Gen8 / A810 基础（40 个提交，`a3918f1..a238115`）**：`asteroids-a810` 早期路径、`air-to-nir` lowering、队列优先级和 `MTLBinaryArchive`。
-- **Adreno 830 改动（49 个提交，`c9dc6a2..4a61012`）**：
+- **Adreno 830 改动（52 个提交，`c9dc6a2..0199bfb`）**：
   - 打开 Adreno 830（`0x44050001`）和 12 MiB GMEM，适配多 CCU PM4/GMEM 布局与 `RedwoodGPU` 传输，修 ASTC、`TILE6_3` D/S、arg encoder、YCbCr 和独立 `wait_fence` 连接。
   - 加 `CACHED_COHERENT`、`SYSMEM` clear、合并 G1/G2/G3 单 WFI 屏障、硬件 LRZ、Gen8 HW-VSC / AppEx、UBWC4、`XR10` 格式和 7-bit `branchstack=127`（Liquid Glass 模糊）。
   - 修横屏 `rot=3` 旋转 `IOSurface` 错绑逻辑缓冲区问题；加双平面 `420v`/`420f`/`x420`/`xf20` Compute 转换和 `16x17` LDS 转置；渲染中切 compute 强制 `STORE` 附件，解决相册视频角标白块。
-  - 合并上游 `PR #71–#75`，摘取 `PR #80/#81/#84/#87/#88` 通用修复，并完成六波上游与 A830 改动（**Wave 1 `57963b1`**：`#114/#115/#96/#95` 并发编译去上限、单飞合并、跳过 `F_FULLFSYNC`、Rust `lto = "fat"`、单采样跳过 MSAA 预清；**Wave 2 `dddb726`**：`#100/#84/#92/#97` `batch_builder` 256 槽缓存、`ib_writer` 内联、空颜色附件丢弃、逐 draw 免清零；**Wave 3 `b0e5dfa`**：`#108/#78/#84` 计算内核虚拟 32 通道 SIMD-group 与物理波宽修正、IR3 `idiv_const`/LSR/4x 展开/`imul24`/SFU 下沉/零溢出回滚、`2500` 指令超大着色器保护，着色器缓存升至 `v116`/`v39`；**Wave 4 `bad4c04`**：`#121` Parts 2–3、`#122`、`#128` iOS 缓存路径按 euid 隔离与 barrier 驻留检查去 `exit(1)`，缓存修订升至 `v40`；**Wave 5 `faf0ca6`**：`#124/#126` 净差跳过无变化重试克隆；**Wave 6 `4a61012` [已真机验证]**：Gen8 A8XX 描述符直出、`VPC_ATTR_BUF` 缓存、YCbCr CPU 回退竞态修复、4 项默认关 A/B 热开关及 `test_a830_wave6_opt_host.cpp`）。
+  - 合并上游 `PR #71–#75`，摘取 `PR #80/#81/#84/#87/#88` 通用修复，并完成六波上游与 A830 改动（**Wave 1 `57963b1`**：`#114/#115/#96/#95` 并发编译去上限、单飞合并、跳过 `F_FULLFSYNC`、Rust `lto = "fat"`、单采样跳过 MSAA 预清；**Wave 2 `dddb726`**：`#100/#84/#92/#97` `batch_builder` 256 槽缓存、`ib_writer` 内联、空颜色附件丢弃、逐 draw 免清零；**Wave 3 `b0e5dfa`**：`#108/#78/#84` 计算内核虚拟 32 通道 SIMD-group 与物理波宽修正、IR3 `idiv_const`/LSR/4x 展开/`imul24`/SFU 下沉/零溢出回滚、`2500` 指令超大着色器保护，着色器缓存升至 `v116`/`v39`；**Wave 4 `bad4c04`**：`#121` Parts 2–3、`#122`、`#128` iOS 缓存路径按 euid 隔离与 barrier 驻留检查去 `exit(1)`，缓存修订升至 `v40`；**Wave 5 `faf0ca6`**：`#124/#126` 净差跳过无变化重试克隆；**Wave 6 `4a61012` [已真机验证]**：Gen8 A8XX 描述符直出、`VPC_ATTR_BUF` 缓存、YCbCr CPU 回退竞态修复、4 项默认关 A/B 热开关及 `test_a830_wave6_opt_host.cpp`；**Wave 7A/7B/7C `0199bfb` [已真机验证]**：PR `#137` 统一 Seatbelt `air-v3` 与 `pso-v1` Render PSO 缓存、Camera/AIR 升级、PR `#145` UBWC4 companion publisher 保护与 256 MiB 非 WindowServer 空闲预算）。
 - **Mesa 改动（22 个文件）**：基于 `85fda3b36405bcaea8bffc64aa4f2651dc90770d`，覆盖 A830 设备参数、IR3 `preamble`/`waves32`/`ldga`/调度/RA/合并寄存器和 `meson.build`，见 [`patches/Mesa.patch`](patches/Mesa.patch)。
 - **着色器源**：[`rotate_surface.ll`](patches/shaders/rotate_surface.ll)、[`ycbcr8_to_rgba8.ll`](patches/shaders/ycbcr8_to_rgba8.ll)、[`ycbcr10_to_rgba16f.ll`](patches/shaders/ycbcr10_to_rgba16f.ll) 和 [`build_headers.py`](patches/shaders/build_headers.py)，可重生成 2 份头文件。
 - **Linux `arm64e` 构建脚本**：放在 [`tools/`](tools/)，含 Mesa cross 模板、`gen_syslibroot_stubs.py`、`arm64e-apple-ios-pauth.json` 和 `build_gpu_clean.sh`。
