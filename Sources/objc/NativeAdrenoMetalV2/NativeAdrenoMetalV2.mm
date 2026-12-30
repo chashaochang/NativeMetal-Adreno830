@@ -937,6 +937,18 @@ static std::atomic<uint32_t> sPsoCacheQueries{0};
 static std::atomic<uint32_t> sPsoCacheHits{0};
 static std::atomic<uint32_t> sPsoCacheMisses{0};
 static std::atomic<uint32_t> sPsoCacheStores{0};
+static std::atomic<uint32_t> sPendingDiskCacheWrites{0};
+static constexpr uint32_t kMaxPendingDiskCacheWrites = 64u;
+static dispatch_queue_t nm_v2_disk_cache_write_queue(void) {
+    static dispatch_queue_t sQueue = nil;
+    static dispatch_once_t sOnce;
+    dispatch_once(&sOnce, ^{
+        dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(
+            DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0);
+        sQueue = dispatch_queue_create("org.blu-sharky.NativeAdrenoMetalV2.disk-cache-write", attr);
+    });
+    return sQueue;
+}
 
 // Capability-based persistent PSO disk cache directory (Turnip/Vulkan VkPipelineCache equivalent).
 // Uses the exact same unified nm_v2_pick_writable_cache_dir() probe with zero process special cases.
@@ -13130,6 +13142,8 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
     uint32_t _cachedCsPushConstBytes;
     std::vector<NMV2CmdPhysAccess> _scratchPhysAcc;
     NSMutableArray<NMV2DeclaredResourceEntry *> *_declaredResources;
+    // PR #153: order writes to declared useResource: buffers across serial dispatches.
+    BOOL _pendingDeclaredBufferWrite;
     NSMutableArray<NMV2Heap *> *_declaredHeaps;
     // R13 P0-1: All objects stored in these slot arrays are retained by `_cmdBuf->_retainedObjects`
     // for the full command-buffer lifetime; `__unsafe_unretained` eliminates 336 ARC retains/releases per dispatch.
@@ -21109,7 +21123,25 @@ static BOOL nm_v2_compile_air_function_ex(NMV2DeviceState *st, NMV2Function *fn,
             } else if (customAirCompiler != nullptr) {
                 ast = nm_air_compile(customAirCompiler, &req, &compiled);
                 if (ast == NM_AIR_OK && haveKey && cacheDir) {
+#ifdef NM_V2_HOST_TEST
                     (void)nm_air_cache_store_ex(cacheDir, &cacheKey, cacheMetalNaming ? 1 : 0, &compiled);
+#else
+                    if (sPendingDiskCacheWrites.load(std::memory_order_relaxed) < kMaxPendingDiskCacheWrites) {
+                        NmAirCompiledShader bgCompiled{};
+                        if (nm_air_shader_clone(&compiled, &bgCompiled) == NM_AIR_OK) {
+                            std::string bgDir(cacheDir);
+                            const NmAirCacheKey bgKey = cacheKey;
+                            const int bgMetalNaming = cacheMetalNaming ? 1 : 0;
+                            sPendingDiskCacheWrites.fetch_add(1u, std::memory_order_relaxed);
+                            dispatch_async(nm_v2_disk_cache_write_queue(), ^{
+                                (void)nm_air_cache_store_ex(bgDir.c_str(), &bgKey, bgMetalNaming, &bgCompiled);
+                                NmAirCompiledShader toFree = bgCompiled;
+                                nm_air_shader_free(&toFree);
+                                sPendingDiskCacheWrites.fetch_sub(1u, std::memory_order_relaxed);
+                            });
+                        }
+                    }
+#endif
                 }
                 if (ast == NM_AIR_OK) {
                     [st _scheduleDebouncedMallocRelief];
@@ -21157,7 +21189,25 @@ static BOOL nm_v2_compile_air_function_ex(NMV2DeviceState *st, NMV2Function *fn,
                         if (cacheDir) {
                             // Persist cold-compiled shaders into writable cacheDir using the exact layout
                             // probed by nm_v2_pick_writable_cache_dir() (never touch read-only seedDir).
+#ifdef NM_V2_HOST_TEST
                             (void)nm_air_cache_store_ex(cacheDir, &cacheKey, cacheMetalNaming ? 1 : 0, &compiled);
+#else
+                            if (sPendingDiskCacheWrites.load(std::memory_order_relaxed) < kMaxPendingDiskCacheWrites) {
+                                NmAirCompiledShader bgCompiled{};
+                                if (nm_air_shader_clone(&compiled, &bgCompiled) == NM_AIR_OK) {
+                                    std::string bgDir(cacheDir);
+                                    const NmAirCacheKey bgKey = cacheKey;
+                                    const int bgMetalNaming = cacheMetalNaming ? 1 : 0;
+                                    sPendingDiskCacheWrites.fetch_add(1u, std::memory_order_relaxed);
+                                    dispatch_async(nm_v2_disk_cache_write_queue(), ^{
+                                        (void)nm_air_cache_store_ex(bgDir.c_str(), &bgKey, bgMetalNaming, &bgCompiled);
+                                        NmAirCompiledShader toFree = bgCompiled;
+                                        nm_air_shader_free(&toFree);
+                                        sPendingDiskCacheWrites.fetch_sub(1u, std::memory_order_relaxed);
+                                    });
+                                }
+                            }
+#endif
                         }
                     }
                     if (inFlight) {
@@ -34919,6 +34969,7 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
             }
             return;
         }
+        if (scope & MTLBarrierScopeBuffers) _pendingDeclaredBufferWrite = NO;
         _cmdBuf->_hasGpuCommands = YES;
     }
 }
@@ -35315,6 +35366,7 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
     }
 }
 - (void)_resetComputeBatchStateOnSplit {
+    _pendingDeclaredBufferWrite = NO;
     if (_pipeline) _computePipelineDirty = YES;
     _csBindlessDirty = YES;
     _csHasEmittedBindless = NO;
@@ -35532,6 +35584,7 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
                    indirectOffset:(NSUInteger)indirectOffset
             threadsPerThreadgroup:(MTLSize)threadsPerThreadgroup {
     if (!_cmdBuf || !_cmdBuf->_batch) return;
+    bool declaresWritableBuffer = false;
     if (!_pipeline || _pipeline->_shaderRes.token_id == 0) {
         NMV2_LOCK(_cmdBuf) {
             _cmdBuf->_error = nm_make_error(NM_V2_ERR_UNSUPPORTED,
@@ -35676,6 +35729,7 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
                 const BOOL dw = (entry->_usage & MTLResourceUsageWrite) != 0;
                 if ([entry->_resource isKindOfClass:[NMV2Buffer class]]) {
                     NMV2Buffer *db = (NMV2Buffer *)entry->_resource;
+                    declaresWritableBuffer |= dw;
                     if (db->_physRange.byteExtent != 0ULL) {
                         nm_v2_append_buffer_subrange_access(_scratchPhysAcc, db, 0ULL, (uint64_t)db->_length, dw);
                     }
@@ -35729,6 +35783,10 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
         nm_v2_cb_retain_fast(_cmdBuf, indirectBuf);
     }
 
+    if (_pendingDeclaredBufferWrite) {
+        [self memoryBarrierWithScope:MTLBarrierScopeBuffers];
+        if (_pendingDeclaredBufferWrite) return;
+    }
     const uint32_t csReflBufMask = nm_v2_disable_bindless_skip() ? 0xFFFFFFFFu : _pipeline->_usedBufSlotMask;
     const BOOL needCsBindless =
         nm_v2_disable_bindless_skip() || _csBindlessDirty || !_csHasEmittedBindless || _cachedCsHasBoundTex ||
@@ -36528,6 +36586,7 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
             _hasLastDpWords = YES;
         }
     }
+    _pendingDeclaredBufferWrite = declaresWritableBuffer && _dispatchType == MTLDispatchTypeSerial;
     _cmdBuf->_diagDispatchCount += 1u;
     if (_pipeline) {
         const uint64_t gWork = (uint64_t)threadgroupsPerGrid.width * (uint64_t)threadgroupsPerGrid.height;
@@ -45227,7 +45286,7 @@ static NSData *nm_v2_mmap_read_file(const char *path) {
         return nil;
     }
     NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];
-    if (!data && url.isFileURL && url.path.length > 0) {
+    if (!data && url.path.length > 0) {
         data = nm_v2_mmap_read_file(url.path.UTF8String);
         if (data && error) *error = nil;
     }
@@ -49460,11 +49519,30 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
                 }
             }
             if (canStore) {
+#ifdef NM_V2_HOST_TEST
                 const nm::pso_cache::Status sst = nm::pso_cache::store(
                     psoCacheDir, psoCacheMetalNaming != NO, psoDiskKey, psoCompilerRev, storeRec);
                 if (sst == nm::pso_cache::Status::Stored) {
                     sPsoCacheStores.fetch_add(1u, std::memory_order_relaxed);
                 }
+#else
+                if (sPendingDiskCacheWrites.load(std::memory_order_relaxed) < kMaxPendingDiskCacheWrites) {
+                    std::string bgDir(psoCacheDir);
+                    std::string bgRev(psoCompilerRev);
+                    const nm::pso_cache::Key bgKey = psoDiskKey;
+                    const bool bgMetalNaming = (psoCacheMetalNaming != NO);
+                    auto bgRec = std::make_shared<nm::pso_cache::Record>(storeRec);
+                    sPendingDiskCacheWrites.fetch_add(1u, std::memory_order_relaxed);
+                    dispatch_async(nm_v2_disk_cache_write_queue(), ^{
+                        const nm::pso_cache::Status sst = nm::pso_cache::store(
+                            bgDir.c_str(), bgMetalNaming, bgKey, bgRev.c_str(), *bgRec);
+                        if (sst == nm::pso_cache::Status::Stored) {
+                            sPsoCacheStores.fetch_add(1u, std::memory_order_relaxed);
+                        }
+                        sPendingDiskCacheWrites.fetch_sub(1u, std::memory_order_relaxed);
+                    });
+                }
+#endif
             }
             if (nm_v2_log_cache_enabled()) {
                 fprintf(stderr, "[NM-V2 pid=%d] pso-cache MISS dir=%s stored=%d sds=%u bin=%u/%u\n",
@@ -49548,6 +49626,9 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
         sp.border_color = nm_v2_map_sampler_border(descriptor.borderColor);
         sp.lod_min_clamp = descriptor.lodMinClamp;
         sp.lod_max_clamp = descriptor.lodMaxClamp;
+        if (@available(macOS 26.0, iOS 26.0, *)) {
+            sp.lod_bias = descriptor.lodBias;
+        }
         s->_label = [descriptor.label copy];
     }
     if (nm_a740_pack_sampler_descriptor(&sp, s->_a740Descriptor) != NM_EMIT_OK) {
@@ -50203,6 +50284,25 @@ extern "C" NSArray<NSString *> *nm_v2_host_test_compute_linked_function_names(id
     NMV2Function *nfn = [fn isKindOfClass:[NMV2Function class]] ? (NMV2Function *)fn : nil;
     NSArray *preloaded = nm_v2_effective_preloaded_libraries(desc.preloadedLibraries, nfn);
     return nm_v2_host_test_collect_linked_function_names_ex(desc.linkedFunctions, preloaded, outMissing, nullptr);
+}
+
+extern "C" BOOL nm_v2_host_test_sampler_bias(id<MTLDevice> dev) {
+    if (@available(macOS 26.0, iOS 26.0, *)) {
+        MTLSamplerDescriptor *sd = [MTLSamplerDescriptor new];
+        sd.mipFilter = MTLSamplerMipFilterLinear;
+        NMV2SamplerState *base = (NMV2SamplerState *)[dev newSamplerStateWithDescriptor:sd];
+        if (!base || base->_params.lod_bias != 0.f) return NO;
+        for (float bias : {-1.25f, 1.5f}) {
+            sd.lodBias = bias;
+            NMV2SamplerState *state = (NMV2SamplerState *)[dev newSamplerStateWithDescriptor:sd];
+            sd.lodBias = 0.f;
+            if (!state || state->_params.lod_bias != bias ||
+                state->_a740Descriptor[0] == base->_a740Descriptor[0]) return NO;
+            NMV2SamplerState *clamped = (NMV2SamplerState *)nm_v2_sampler_with_lod(state, 1.f, 3.f, nullptr);
+            if (!clamped || clamped->_params.lod_bias != bias || clamped->_params.lod_min_clamp != 1.f) return NO;
+        }
+    }
+    return YES;
 }
 
 extern "C" BOOL nm_v2_host_test_library_spec_cache_roundtrip(id<MTLLibrary> lib, NSString *fnName,

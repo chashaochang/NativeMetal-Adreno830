@@ -1183,6 +1183,13 @@ NmEmitStatus IbWriter::emit_a740_uche_coherent_barrier() {
     if (!barrier_cche_invalidated_) {
         NmEmitStatus st = emit_pkt7(CP_CCHE_INVALIDATE, nullptr, 0);
         if (st != NM_EMIT_OK) return st;
+        if (is_a830()) {
+            // A830 (Gen8): trailing WFI after CP_CCHE_INVALIDATE (Mesa tu_cmd_buffer.cc:488-523)
+            // so cross-dispatch atomic/buffer reads observe updated L2 UCHE lines.
+            st = emit_pkt7(CP_WAIT_FOR_IDLE, nullptr, 0);
+            if (st != NM_EMIT_OK) return st;
+            count_wfi_source(WFI_BARRIER);
+        }
         barrier_cche_invalidated_ = true;
     }
     return NM_EMIT_OK;
@@ -1773,9 +1780,14 @@ NmEmitStatus IbWriter::emit_a740_barrier_ex(bool flush_writes, bool invalidate_r
             pending_async_ccu_clean_ = false;
         }
         if (!pure_tex_no_cche && !barrier_cche_invalidated_) {
-            // Mesa Turnip tu_cmd_buffer.cc:405-406: WFI -> CP_CCHE_INVALIDATE only (no second WFI).
+            // Mesa Turnip tu_cmd_buffer.cc:405-406 (A7xx) / :488-523 (A8xx trailing WFI on A830).
             NmEmitStatus st = emit_pkt7(CP_CCHE_INVALIDATE, nullptr, 0);
             if (st != NM_EMIT_OK) return st;
+            if (is_a830()) {
+                st = emit_pkt7(CP_WAIT_FOR_IDLE, nullptr, 0);
+                if (st != NM_EMIT_OK) return st;
+                count_wfi_source(WFI_BARRIER);
+            }
             barrier_cche_invalidated_ = true;
         }
         return maybe_emit_bv_wait_for_br(dst_stages);
@@ -2077,9 +2089,14 @@ NmEmitStatus IbWriter::emit_a740_barrier_ex(bool flush_writes, bool invalidate_r
             pending_async_ccu_clean_ = false;
         }
         if (!pure_tex_no_cche && !barrier_cche_invalidated_) {
-            // Mesa Turnip tu_cmd_buffer.cc:405-406: WFI -> CP_CCHE_INVALIDATE only (no second WFI).
+            // Mesa Turnip tu_cmd_buffer.cc:405-406 (A7xx) / :488-523 (A8xx trailing WFI on A830).
             NmEmitStatus st = emit_pkt7(CP_CCHE_INVALIDATE, nullptr, 0);
             if (st != NM_EMIT_OK) return st;
+            if (is_a830()) {
+                st = emit_pkt7(CP_WAIT_FOR_IDLE, nullptr, 0);
+                if (st != NM_EMIT_OK) return st;
+                count_wfi_source(WFI_BARRIER);
+            }
             barrier_cche_invalidated_ = true;
         }
         return maybe_emit_bv_wait_for_br(dst_stages);
@@ -2772,10 +2789,7 @@ NmEmitStatus IbWriter::emit_gen8_gmem_bin_preamble_body(bool bv) {
             if (st != NM_EMIT_OK) return st;
             st = emit_reg32(RB_CLEAR_TARGET(NM_PM4_CHIP, .clear_mode = CLEAR_MODE_GMEM));
             if (st != NM_EMIT_OK) return st;
-            st = emit_reg32(GRAS_BIN_FOVEAT(NM_PM4_CHIP, .dword = 0u));
-            if (st != NM_EMIT_OK) return st;
-            st = emit_reg32(RB_BIN_FOVEAT(NM_PM4_CHIP, .dword = 0u));
-            if (st != NM_EMIT_OK) return st;
+            // A8XX BIN_PREAMBLE omits GRAS_BIN_FOVEAT/RB_BIN_FOVEAT (matches Turnip tu_emit_bin_preamble<A8XX>).
         }
         return NM_EMIT_OK;
     }
